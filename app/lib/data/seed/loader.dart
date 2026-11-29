@@ -20,8 +20,16 @@ import 'batch10.dart';
 import 'batch11.dart';
 import 'batch12.dart';
 import 'batch13.dart';
+import 'batch14.dart';
+import 'batch15.dart';
+import 'batch16.dart';
+import 'batch17.dart';
 import 'batch12.dart';
 import 'batch13.dart';
+import 'batch14.dart';
+import 'batch15.dart';
+import 'batch16.dart';
+import 'batch17.dart';
 import 'idioms_l1a.dart';
 import 'idioms_l1b.dart';
 import 'idioms_l1c.dart';
@@ -101,6 +109,10 @@ List<Map<String, Object?>> loadSeedIdioms() {
     seedIdioms_batch11Rows,
     seedIdioms_batch12Rows,
     seedIdioms_batch13Rows,
+    seedIdioms_batch14Rows,
+    seedIdioms_batch15Rows,
+    seedIdioms_batch16Rows,
+    seedIdioms_batch17Rows,
   ]) {
     for (final line in row.split('\n')) {
       final t = line.trim();

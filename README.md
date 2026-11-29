@@ -76,8 +76,20 @@ flutter build appbundle --release                                   # AAB
 项目已内置 `.vscode/settings.json`（显式开启 `git.enabled`、固定 git 可执行路径、
 允许检测子目录仓库、显式显示 `.git`）与 `.vscode/extensions.json`（推荐扩展）。
 
-> 若 IDE 仍不显示：检查设置里 `git.enabled` 是否为 true，
-> 以及 `Git: Set Repository` 是否指向 `C:\Users\Administrator\CodeBuddy\test`。
+> 若 IDE 仍不显示，按下面顺序自查：
+>
+> 1. **重新加载窗口**：`Ctrl+Shift+P` → `Developer: Reload Window`
+>    （新加的 `.vscode/settings.json` 必须重载后才生效）
+> 2. **确认工作区是仓库根**：命令面板执行 `Git: Set Repository`，
+>    应指向 `C:\Users\Administrator\CodeBuddy\test`
+> 3. **看扩展日志**（最直接）：`%APPDATA%\CodeBuddy CN\logs\<最新时间戳>\window1\exthost\vscode.git\Git.log`
+>    - 出现 `git status -z -uall` / `git for-each-ref` → 扩展**已正常工作**，只是界面没刷新
+>    - 出现 `fatal: not a git repository` → 打开的目录不是仓库根
+> 4. **Git 扩展是内置的**（`git` / `git-base` / `github`），无需额外安装；
+>    若被禁用，在扩展面板搜 `Git` 启用
+>
+> 本项目已把 `git.enabled`、`git.path`、仓库自动检测、SCM 树状视图等同时写入
+> `.vscode/settings.json`（项目级）与 IDE 用户级设置，对所有项目生效。
 
 ## 文档
 

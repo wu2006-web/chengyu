@@ -112,7 +112,11 @@ class _IdiomList extends StatelessWidget {
         const SizedBox(height: 12),
         ...idioms.map((i) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: _IdiomTile(idiom: i, onChanged: onChanged),
+              child: _IdiomTile(
+                idiom: i,
+                onChanged: onChanged,
+                queue: idioms.map((e) => e.id).toList(),
+              ),
             )),
       ],
     );
@@ -120,17 +124,26 @@ class _IdiomList extends StatelessWidget {
 }
 
 class _IdiomTile extends StatelessWidget {
-  const _IdiomTile({required this.idiom, required this.onChanged});
+  const _IdiomTile({
+    required this.idiom,
+    required this.onChanged,
+    this.queue,
+  });
 
   final Idiom idiom;
   final Future<void> Function() onChanged;
+
+  /// 今日待学队列，用于卡片页的「下一条」
+  final List<int>? queue;
 
   @override
   Widget build(BuildContext context) {
     return SectionCard(
       onTap: () async {
         await Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => IdiomCardPage(idiomId: idiom.id)),
+          MaterialPageRoute(
+            builder: (_) => IdiomCardPage(idiomId: idiom.id, queue: queue),
+          ),
         );
         await onChanged();
       },
@@ -182,7 +195,12 @@ class _PoemList extends StatelessWidget {
                 child: SectionCard(
                   onTap: () async {
                     await Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => PoemPage(poemId: p.id)),
+                      MaterialPageRoute(
+                        builder: (_) => PoemPage(
+                          poemId: p.id,
+                          queue: poems.map((e) => e.id).toList(),
+                        ),
+                      ),
                     );
                     await onChanged();
                   },

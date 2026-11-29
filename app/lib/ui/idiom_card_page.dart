@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/queue.dart';
 import '../core/srs.dart';
 import '../data/models.dart';
 import '../services/services.dart';
@@ -13,9 +14,13 @@ import 'theme.dart';
 import 'widgets.dart';
 
 class IdiomCardPage extends StatefulWidget {
-  const IdiomCardPage({super.key, required this.idiomId});
+  const IdiomCardPage({super.key, required this.idiomId, this.queue});
 
   final int idiomId;
+
+  /// 今日待学队列（按学习顺序）。传入后顶部会出现「下一条」，
+  /// 孩子学完当前这条可以直接跳到下一条，不必返回列表再点。
+  final List<int>? queue;
 
   @override
   State<IdiomCardPage> createState() => _IdiomCardPageState();
@@ -58,6 +63,12 @@ class _IdiomCardPageState extends State<IdiomCardPage> {
       appBar: AppBar(
         title: const Text('成语卡'),
         actions: [
+          if (_nextId != null)
+            IconButton(
+              icon: const Icon(Icons.skip_next),
+              tooltip: '下一条',
+              onPressed: _goNext,
+            ),
           IconButton(
             icon: Icon(favorite ? Icons.star : Icons.star_border,
                 color: favorite ? AppColors.amber : null),
@@ -88,6 +99,12 @@ class _IdiomCardPageState extends State<IdiomCardPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
+                    if (positionInQueue(widget.queue, widget.idiomId) != null) ...[
+                      SmallTag(
+                          '第 ${positionInQueue(widget.queue, widget.idiomId)}/${widget.queue!.length} 条',
+                          color: AppColors.cinnabar),
+                      const SizedBox(width: 6),
+                    ],
                     SmallTag(i.levelName),
                     const SizedBox(width: 6),
                     SmallTag(i.tone, color: _toneColor(i.tone)),
@@ -111,8 +128,28 @@ class _IdiomCardPageState extends State<IdiomCardPage> {
             ),
           const SizedBox(height: 16),
           if (!graded) _GradeBar(onGrade: _grade),
-          if (graded) _AfterGrade(idiom: i, onQuiz: _practice),
+          if (graded)
+            _AfterGrade(
+              idiom: i,
+              onQuiz: _practice,
+              onNext: _nextId == null ? null : _goNext,
+              nextLabel: _nextId == null ? null : '下一条',
+            ),
         ],
+      ),
+    );
+  }
+
+  /// 队列中的下一条（按今日待学顺序）
+  int? get _nextId => nextInQueue(widget.queue, widget.idiomId);
+
+  /// 直接进入下一条学习卡
+  void _goNext() {
+    final next = _nextId;
+    if (next == null) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => IdiomCardPage(idiomId: next, queue: widget.queue),
       ),
     );
   }
@@ -293,10 +330,19 @@ class _GradeBar extends StatelessWidget {
 
 /// 评分后的操作
 class _AfterGrade extends StatelessWidget {
-  const _AfterGrade({required this.idiom, required this.onQuiz});
+  const _AfterGrade({
+    required this.idiom,
+    required this.onQuiz,
+    this.onNext,
+    this.nextLabel,
+  });
 
   final Idiom idiom;
   final VoidCallback onQuiz;
+
+  /// 「下一条」回调，为空表示没有下一条
+  final VoidCallback? onNext;
+  final String? nextLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -320,6 +366,14 @@ class _AfterGrade extends StatelessWidget {
           label: const Text('立刻练一题'),
           onPressed: onQuiz,
         ),
+        if (onNext != null) ...[
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.skip_next),
+            label: Text(nextLabel ?? '下一条'),
+            onPressed: onNext,
+          ),
+        ],
       ],
     );
   }

@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/queue.dart';
 import '../core/srs.dart';
 import '../data/models.dart';
 import '../services/services.dart';
@@ -13,9 +14,12 @@ import 'theme.dart';
 import 'widgets.dart';
 
 class PoemPage extends StatefulWidget {
-  const PoemPage({super.key, required this.poemId});
+  const PoemPage({super.key, required this.poemId, this.queue});
 
   final int poemId;
+
+  /// 今日待学队列（按学习顺序），用于「下一条」直通
+  final List<int>? queue;
 
   @override
   State<PoemPage> createState() => _PoemPageState();
@@ -52,6 +56,12 @@ class _PoemPageState extends State<PoemPage> {
       appBar: AppBar(
         title: Text(p.title),
         actions: [
+          if (_nextId != null)
+            IconButton(
+              icon: const Icon(Icons.skip_next),
+              tooltip: '下一条',
+              onPressed: _goNext,
+            ),
           IconButton(
             icon: const Icon(Icons.volume_up),
             onPressed: () => SpeechService.instance.speak(p.lines.join('，')),
@@ -87,6 +97,10 @@ class _PoemPageState extends State<PoemPage> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
+                    if (positionInQueue(widget.queue, widget.poemId) != null)
+                      SmallTag(
+                          '第 ${positionInQueue(widget.queue, widget.poemId)}/${widget.queue!.length} 首',
+                          color: AppColors.cinnabar),
                     SmallTag(p.levelName),
                     ...p.imagery.map((e) => SmallTag(e, color: AppColors.teal)),
                     ...p.emotions.map((e) => SmallTag(e, color: AppColors.amber)),
@@ -159,7 +173,29 @@ class _PoemPageState extends State<PoemPage> {
               ));
             },
           ),
+          if (_nextId != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.skip_next),
+              label: const Text('下一条'),
+              onPressed: _goNext,
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  /// 队列中的下一条（按今日待学顺序）
+  int? get _nextId => nextInQueue(widget.queue, widget.poemId);
+
+  /// 直接进入下一首
+  void _goNext() {
+    final next = _nextId;
+    if (next == null) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => PoemPage(poemId: next, queue: widget.queue),
       ),
     );
   }

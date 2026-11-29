@@ -1,0 +1,85 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+android {
+    namespace = "com.ziyou.ziyouchengyu"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        // flutter_local_notifications 需要 core library desugaring
+        isCoreLibraryDesugaringEnabled = true
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    dependencies {
+        coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    }
+
+    // 通过 -PabiFilters=arm64-v8a 可只打包指定 ABI（体积可降到约 1/3）
+    val abiFiltersProp = (project.findProperty("abiFilters") as String?)
+        ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+
+    defaultConfig {
+        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        applicationId = "com.ziyou.ziyouchengyu"
+        // You can update the following values to match your application needs.
+        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        minSdk = flutter.minSdkVersion
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    // 只保留指定 ABI 的原生库（Flutter 插件会自行设置 abiFilters，这里用 excludes 兜底剔除）
+    packaging {
+        jniLibs {
+            if (abiFiltersProp != null && abiFiltersProp.isNotEmpty()) {
+                val keep = abiFiltersProp.map { "lib/$it/" }
+                val allAbi = listOf("lib/arm64-v8a/", "lib/armeabi-v7a/", "lib/x86_64/")
+                excludes += allAbi
+                    .filter { dir -> keep.none { dir.startsWith(it) } }
+                    .map { dir -> "$dir*.so" }
+            }
+        }
+    }
+
+    // 正式签名配置：读取 android/key.properties
+    signingConfigs {
+        create("release") {
+            val props = Properties()
+            val keyFile = rootProject.file("key.properties")
+            if (keyFile.exists()) {
+                props.load(keyFile.inputStream())
+                storeFile = file(props.getProperty("storeFile"))
+                storePassword = props.getProperty("storePassword")
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = props.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter {
+    source = "../.."
+}

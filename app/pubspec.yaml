@@ -1,0 +1,35 @@
+name: ziyouchengyu
+description: "字有成语 · 离线成语与古诗学习 App（四年级）"
+publish_to: 'none'
+version: 1.0.0+4
+
+environment:
+  sdk: ^3.12.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  sqflite: ^2.4.1
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  provider: ^6.1.2
+  shared_preferences: ^2.3.5
+  intl: ^0.20.2
+  flutter_tts: ^4.2.3
+  flutter_local_notifications: ^18.0.1
+  share_plus: ^10.1.4
+  pinyin: ^3.3.0
+  file_picker: ^11.0.3
+  audioplayers: ^6.8.1
+  archive: ^4.7.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.4.7
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/data/

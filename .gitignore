@@ -1,0 +1,30 @@
+# 构建产物与依赖
+app/build/
+app/.dart_tool/
+app/.gradle/
+app/android/.gradle/
+app/android/local.properties
+app/android/app/debug/
+app/android/app/profile/
+app/android/app/release/
+app/.flutter-plugins-dependencies
+
+# 签名密钥与口令（严禁入库）
+*.jks
+*.keystore
+app/android/key.properties
+app/android/keystore/
+
+# 交付产物（体积大，用 dist/README-交付说明.md 代替）
+dist/_stage/
+dist/*.apk
+dist/*.aab
+dist/*.zip
+
+# IDE / 系统
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,40 @@
+[
+  {
+    "text": "胸有成竹",
+    "pinyin": "xiōng yǒu chéng zhú",
+    "meaning": "比喻做事有把握，事先已有全面考虑和计划。",
+    "source_quote": "与可之竹，胸有成竹。",
+    "source_book": "宋·苏轼《文与可画筼筜谷偃竹记》",
+    "example1": "他复习充分，考试时胸有成竹。",
+    "example2": "妈妈对这次野餐胸有成竹，帐篷和干粮都备好了。",
+    "synonyms": "成竹在胸、心中有数",
+    "antonyms": "心中无数、手足无措",
+    "tone": "褒义",
+    "scenario": "书面、口语、作文",
+    "tip": "“胸”不要写成“凶”",
+    "level": 2,
+    "story": "画家文与可画竹子前先把竹子的形态看透，动手时不用打草稿，心里早有一根竹子。",
+    "keywords": "竹子、画稿、有把握",
+    "person": "文与可",
+    "theme_ids": "quality,study"
+  },
+  {
+    "text": "守株待兔",
+    "pinyin": "shǒu zhū dài tù",
+    "meaning": "死守经验不知变通，妄想不劳而获。",
+    "source_quote": "因释其耒而守株，冀复得兔。",
+    "source_book": "《韩非子·五蠹》",
+    "example1": "不复习只等着考高分，就是守株待兔。",
+    "example2": "提醒他别守株待兔，要主动去问老师。",
+    "synonyms": "刻舟求剑、坐享其成",
+    "antonyms": "随机应变、自力更生",
+    "tone": "贬义",
+    "scenario": "书面、口语",
+    "tip": "“株”指树桩，不是数数",
+    "level": 1,
+    "story": "宋国农夫捡到一只撞死在树桩上的兔子，从此天天守着树桩等兔子，田都荒了。",
+    "keywords": "树桩、兔子、等待",
+    "person": "",
+    "theme_ids": "behavior"
+  }
+]

@@ -4,8 +4,8 @@
 /// 改版本号或作者只需改这一处。
 library;
 
-/// 编译期注入的构建时间，未注入时回退到空串
-const String kBuildTime = String.fromEnvironment('BUILD_TIME');
+/// 编译期注入的构建时间（毫秒时间戳），未注入时回退到空串
+const String kBuildTimeMs = String.fromEnvironment('BUILD_TIME_MS');
 
 /// 编译期注入的版本号（来自 pubspec.yaml）
 const String kAppVersion = String.fromEnvironment('APP_VERSION');
@@ -25,20 +25,22 @@ class AppInfo {
   /// 副标题
   static const String subtitle = '每天十分钟，把成语和古诗真正记住';
 
-  /// 作者 / 开发者（发布前请改成真实署名）
-  static const String author = '字有成语开发组';
+  /// 作者 / 开发者
+  static const String author = '红星闪闪';
 
   /// 版权方
-  static const String copyright = '© 2026 字有成语开发组';
+  static const String copyright = '© 2026 红星闪闪';
 
   /// 联系方式（留空则不显示）
-  static const String contact = '';
+  static const String contact = '421611347@qq.com';
 
   /// 应用版本（与 pubspec.yaml 的 version 一致，由构建脚本注入）
-  static String get version => kAppVersion.isEmpty ? '1.1.0' : kAppVersion;
+  /// 回退值必须与 pubspec.yaml 同步 —— test/app_info_test.dart 会校验这一点，
+  /// 避免出现「关于页写的版本与实际安装包不一致」。
+  static String get version => kAppVersion.isEmpty ? '2.6.0' : kAppVersion;
 
   /// 构建号
-  static String get buildNumber => kAppBuild.isEmpty ? '5' : kAppBuild;
+  static String get buildNumber => kAppBuild.isEmpty ? '17' : kAppBuild;
 
   /// 一句话介绍
   static const String description = '''
@@ -81,8 +83,12 @@ class AppInfo {
 
   /// 格式化构建时间
   static String get buildTimeText {
-    if (kBuildTime.isEmpty) return '本地开发版';
-    return kBuildTime;
+    final ms = int.tryParse(kBuildTimeMs);
+    if (ms == null || ms <= 0) return '本地开发版';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} '
+        '${two(d.hour)}:${two(d.minute)}';
   }
 
   /// 完整版本号

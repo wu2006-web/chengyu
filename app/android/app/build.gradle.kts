@@ -91,4 +91,9 @@ kotlin {
 
 flutter {
     source = "../.."
+
+    // 说明：版本号与构建时间通过 Gradle 属性 / flutter --dart-define 注入
+    // （FlutterPlugin 读取的是 project.findProperty("dart-defines")，
+    //   它不是 flutter{} 块的属性，写在这里无效且会导致脚本编译失败）。
+    // 注入值由构建脚本 build_final.ps1 统一传入，保证两处一致。
 }

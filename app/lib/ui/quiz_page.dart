@@ -100,8 +100,10 @@ class _QuizPageState extends State<QuizPage> {
   void _speakPrompt() {
     final q = questions[index];
     if (q.type == QuestionType.listenToMeaning) {
-      final target = targets.isNotEmpty ? targets.first.text : '';
-      SpeechService.instance.speak(target);
+      // 必须朗读「当前题的正确项」，而不是练习目标列表的第一个词。
+      // 否则第一题之后，播放的成语与选项完全对不上。
+      final target = q.answer;
+      if (target.isNotEmpty) SpeechService.instance.speak(target);
     }
   }
   @override

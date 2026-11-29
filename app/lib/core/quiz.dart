@@ -157,29 +157,48 @@ class QuizBuilder {
           options: opts,
           answerIndex: opts.indexOf(idiom.text),
           hint: idiom.meaning,
-        );      case QuestionType.missingChar:
+        );
+      case QuestionType.missingChar:
         final chars = idiom.text.split('');
         final index = rng.nextInt(chars.length);
         final correct = chars[index];
+        // 干扰项取自其他成语的字，且避开本成语其余用字，
+        // 否则会出现「选哪个字都像」的无解局面。
+        final used = chars.toSet()..remove(correct);
         final distractors = <String>{};
         var guard = 0;
-        while (distractors.length < 3 && guard < 100) {
+        while (distractors.length < 3 && guard < 200) {
           guard++;
           final cand = pool[rng.nextInt(pool.length)];
           if (cand.text == idiom.text) continue;
-          final c = cand.text.split('')[rng.nextInt(cand.text.split('').length)];
-          if (c == correct || distractors.contains(c)) continue;
+          final cands = cand.text.split('');
+          final c = cands[rng.nextInt(cands.length)];
+          if (c == correct || used.contains(c) || distractors.contains(c)) continue;
           distractors.add(c);
         }
+        // 兜底：词库过小时用常见字补齐，保证题目始终成立
+        const fallback = ['一', '不', '人', '心', '山', '水', '天', '地', '日', '月'];
+        for (final f in fallback) {
+          if (distractors.length >= 3) break;
+          if (f == correct || used.contains(f) || distractors.contains(f)) continue;
+          distractors.add(f);
+        }
         final opts = <String>[correct, ...distractors]..shuffle(rng);
+        // 题干必须给出「挖掉一字的成语」，释义只作提示——
+        // 只给释义却让人填一个字，是无解的题。
+        final blanked = <String>[];
+        for (var i = 0; i < chars.length; i++) {
+          blanked.add(i == index ? '（　）' : chars[i]);
+        }
         return Question(
           type: type,
-          prompt: idiom.meaning,
+          prompt: '${blanked.join()}\n${idiom.meaning}',
           options: opts,
           answerIndex: opts.indexOf(correct),
           answerText: correct,
+          chars: chars,
           blankIndex: index,
-          hint: '第 ${index + 1} 个字',
+          hint: idiom.meaning,
         );
       case QuestionType.arrange:
         final chars = idiom.text.split('')..shuffle(rng);

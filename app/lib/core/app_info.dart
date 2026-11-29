@@ -1,0 +1,80 @@
+/// 应用元信息：名称、作者、版本、构建时间。
+///
+/// 构建时间通过编译期常量注入（build.gradle.kts 里 -PBUILD_TIME=...），
+/// 改版本号或作者只需改这一处。
+library;
+
+/// 编译期注入的构建时间，未注入时回退到空串
+const String kBuildTime = String.fromEnvironment('BUILD_TIME');
+
+/// 编译期注入的版本号（来自 pubspec.yaml）
+const String kAppVersion = String.fromEnvironment('APP_VERSION');
+
+/// 编译期注入的构建号
+const String kAppBuild = String.fromEnvironment('APP_BUILD');
+
+class AppInfo {
+  const AppInfo._();
+
+  /// 应用名
+  static const String name = '字有成语';
+
+  /// 英文名
+  static const String englishName = 'Ziyou Chengyu';
+
+  /// 副标题
+  static const String subtitle = '每天十分钟，把成语和古诗真正记住';
+
+  /// 作者 / 开发者（发布前请改成真实署名）
+  static const String author = '字有成语开发组';
+
+  /// 版权方
+  static const String copyright = '© 2026 字有成语开发组';
+
+  /// 联系方式（留空则不显示）
+  static const String contact = '';
+
+  /// 应用版本（与 pubspec.yaml 的 version 一致，由构建脚本注入）
+  static String get version => kAppVersion.isEmpty ? '1.1.0' : kAppVersion;
+
+  /// 构建号
+  static String get buildNumber => kAppBuild.isEmpty ? '5' : kAppBuild;
+
+  /// 一句话介绍
+  static const String description = '''
+完全离线的成语与古诗学习工具：
+· 间隔重复复习，把生词记得更牢
+· 每日自测 80 分及格，不及格自动加强
+· 近义反义成对记忆，配合五种练习玩法
+· 多孩子档案独立记录，数据只存在本机
+''';
+
+  /// 隐私说明（离线应用，无网络权限）
+  static const String privacy = '''
+本应用不联网、不申请网络权限、不收集任何个人信息。
+学习记录、打卡数据、错题本全部保存在本机应用中；
+卸载应用即全部清除，不会上传到任何服务器。
+''';
+
+  /// 技术栈致谢
+  static const List<Map<String, String>> credits = [
+    {'name': 'Flutter', 'desc': '跨平台界面框架'},
+    {'name': 'SQLite (sqflite)', 'desc': '本地数据存储'},
+    {'name': 'provider', 'desc': '状态管理'},
+    {'name': 'flutter_tts', 'desc': '语音朗读'},
+    {'name': 'flutter_local_notifications', 'desc': '每日提醒'},
+    {'name': 'share_plus / file_picker / archive / audioplayers', 'desc': '周报分享、语音包导入与播放'},
+  ];
+
+  /// 授权许可
+  static const String license = '个人学习用途，可自由使用与修改。';
+
+  /// 格式化构建时间
+  static String get buildTimeText {
+    if (kBuildTime.isEmpty) return '本地开发版';
+    return kBuildTime;
+  }
+
+  /// 完整版本号
+  static String get fullVersion => 'v$version ($buildNumber)';
+}

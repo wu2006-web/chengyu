@@ -32,3 +32,5 @@ dist/*.zip
 .DS_Store
 Thumbs.db
 *.log
+# 本机 native 依赖（sqlite3 官方 dll，测试用，见 README）
+app/sqlite3.dll

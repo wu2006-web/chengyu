@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import 'collection_page.dart';
+import 'about_page.dart';
 import 'profile_switch_page.dart';
 import 'idiom_card_page.dart';
 import 'parent_page.dart';
@@ -97,6 +98,11 @@ class _MyPageState extends State<MyPage> {
                               ? ''
                               : '  · ',
                           () => _switchProfile(s)),
+                      const Divider(height: 18),
+                      _entry(Icons.info_outline, '关于', '版本、作者与隐私说明', () {
+                        Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const AboutPage()));
+                      }),
                       const Divider(height: 18),
                       _entry(Icons.favorite_border, '我的收藏',
                           '${favorites.length} 条', () => _showList('收藏', favorites)),

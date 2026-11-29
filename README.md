@@ -37,8 +37,27 @@ dist/               交付说明（安装包不入库）
 cd app
 flutter pub get
 flutter analyze     # 静态检查
-flutter test        # 70 项测试
+flutter test        # 78 项测试
 ```
+
+> **Windows 测试的 sqlite3 原生库**：测试用的 `sqflite_common_ffi` 需要 `sqlite3.dll`。
+> 本仓库已配置 `hooks: user_defines: sqlite3: source: system`，把官方 `sqlite3.dll`
+> 放到 `app/` 目录即可（例如从任意 Python 安装的 `DLLs/sqlite3.dll` 复制）。
+> 该 dll 不入库（见 `.gitignore`）。Android 生产包不依赖它 —— `dart:sqlite3`
+> 只在 dev 依赖中，构建正式包时该 hook 不会执行。
+
+## 图标
+
+```bash
+cd app
+python tool/icon_gen.py     # 生成全部 mipmap 资源与品牌图
+```
+
+- **主推方案**：`assets/branding/icon_zi_seal.png` —— 米白底 + 华文行楷「字」+ 朱砂印
+- **备选方案**：`assets/branding/icon_libaishen.png` —— 诗人剪影（斗笠、侧影、酒杯）
+- 输出到 `android/app/src/main/res/mipmap-*/`（含自适应图标前景与传统图标）
+
+换图标只需改 `android/app/src/main/AndroidManifest.xml` 里的 `android:icon` 指向。
 
 ### 内容扩充
 

@@ -3,6 +3,8 @@ app/build/
 app/.dart_tool/
 app/.gradle/
 app/android/.gradle/
+app/android/build/
+**/build/
 app/android/local.properties
 app/android/app/debug/
 app/android/app/profile/

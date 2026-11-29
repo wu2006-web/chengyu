@@ -12,6 +12,7 @@ import 'package:ziyouchengyu/data/seed/batch5.dart';
 import 'package:ziyouchengyu/data/seed/batch6.dart';
 import 'package:ziyouchengyu/data/seed/batch7.dart';
 import 'package:ziyouchengyu/data/seed/batch8.dart';
+import 'package:ziyouchengyu/data/seed/batch9.dart';
 import 'package:ziyouchengyu/data/seed/idioms_l1a.dart';
 import 'package:ziyouchengyu/data/seed/idioms_l1b.dart';
 import 'package:ziyouchengyu/data/seed/idioms_l1c.dart';
@@ -63,6 +64,7 @@ void main() {
   rows(seedIdioms_batch6Rows, 'batch6');
   rows(seedIdioms_batch7Rows, 'batch7');
   rows(seedIdioms_batch8Rows, 'batch8');
+  rows(seedIdioms_batch9Rows, 'batch9');
 
   stdout.writeln('原始条数：${origin.length + dup.length}，唯一：${origin.length}');
   stdout.writeln('重复词条：${dup.length}');

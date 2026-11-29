@@ -33,8 +33,17 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        // 版本号直接取自 pubspec.yaml。
+        // 不用 flutter.versionCode：它来自 local.properties，而 local.properties
+        // 不参与 Gradle task 的输入追踪，改了版本号不会触发重新打包，
+        // 结果是"改了版本却仍打出旧包"。pubspec 变化会改变 manifest 输入，必然重打包。
+        val pubspecVersion = rootProject.file("../pubspec.yaml")
+            .readLines()
+            .first { it.trimStart().startsWith("version:") }
+            .substringAfter(":")
+            .trim()
+        versionCode = pubspecVersion.substringAfter("+").toInt()
+        versionName = pubspecVersion.substringBefore("+")
     }
 
     // 只保留指定 ABI 的原生库（Flutter 插件会自行设置 abiFilters，这里用 excludes 兜底剔除）

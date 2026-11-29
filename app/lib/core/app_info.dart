@@ -37,10 +37,10 @@ class AppInfo {
   /// 应用版本（与 pubspec.yaml 的 version 一致，由构建脚本注入）
   /// 回退值必须与 pubspec.yaml 同步 —— test/app_info_test.dart 会校验这一点，
   /// 避免出现「关于页写的版本与实际安装包不一致」。
-  static String get version => kAppVersion.isEmpty ? '2.6.0' : kAppVersion;
+  static String get version => kAppVersion.isEmpty ? '2.7.0' : kAppVersion;
 
   /// 构建号
-  static String get buildNumber => kAppBuild.isEmpty ? '17' : kAppBuild;
+  static String get buildNumber => kAppBuild.isEmpty ? '18' : kAppBuild;
 
   /// 一句话介绍
   static const String description = '''

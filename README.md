@@ -63,6 +63,22 @@ flutter build appbundle --release                                   # AAB
 
 > 签名密钥与口令**不入库**，需自行配置 `android/key.properties` 与 keystore。
 
+## IDE 使用（Git 图标与右键菜单）
+
+本仓库根目录即 Git 仓库根（`.git/`）。要让 IDE 正确显示 Git 状态图标与右键菜单：
+
+1. **用仓库根打开项目**：双击 `chengyu.code-workspace`，或在 IDE 里选择「打开文件夹」选 `test/`（不要只开 `app/`）
+2. **让 IDE 重新加载**：`Ctrl+Shift+P` → `Developer: Reload Window`
+3. **确认 Git 扩展已启用**：扩展面板搜 `Git`，确保 `vscode.git` 已启用；Dart 支持搜 `Dart Code`
+4. **查看改动**：左侧活动栏的「源代码管理」图标（`Ctrl+Shift+G`），默认树状视图
+5. 文件树里的 `M`（已修改）/`U`（未跟踪）标记即由 Git 扩展提供
+
+项目已内置 `.vscode/settings.json`（显式开启 `git.enabled`、固定 git 可执行路径、
+允许检测子目录仓库、显式显示 `.git`）与 `.vscode/extensions.json`（推荐扩展）。
+
+> 若 IDE 仍不显示：检查设置里 `git.enabled` 是否为 true，
+> 以及 `Git: Set Repository` 是否指向 `C:\Users\Administrator\CodeBuddy\test`。
+
 ## 文档
 
 | 文档 | 内容 |

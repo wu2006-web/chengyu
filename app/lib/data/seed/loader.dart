@@ -14,6 +14,7 @@ import 'batch4.dart';
 import 'batch5.dart';
 import 'batch6.dart';
 import 'batch7.dart';
+import 'batch8.dart';
 import 'idioms_l1a.dart';
 import 'idioms_l1b.dart';
 import 'idioms_l1c.dart';
@@ -23,6 +24,8 @@ import 'idioms_l3.dart';
 import 'idioms_l4.dart';
 import 'poems_a.dart';
 import 'poems_b.dart';
+import 'poems_c.dart';
+import 'poems_d.dart';
 
 List<String> _split(String row, String sep) =>
     row.split(sep).map((e) => e.trim()).toList();
@@ -85,6 +88,7 @@ List<Map<String, Object?>> loadSeedIdioms() {
     seedIdioms_batch5Rows,
     seedIdioms_batch6Rows,
     seedIdioms_batch7Rows,
+    seedIdioms_batch8Rows,
   ]) {
     for (final line in row.split('\n')) {
       final t = line.trim();
@@ -140,7 +144,7 @@ void _linkRelations(List<Map<String, Object?>> list) {
 
 List<Map<String, Object?>> loadSeedPoems() {
   final list = <Map<String, Object?>>[];
-  for (final row in [seedPoemsARows, seedPoemsBRows]) {
+  for (final row in [seedPoemsARows, seedPoemsBRows, seedPoemsCRows, seedPoemsDRows]) {
     for (final line in row.split('\n')) {
       final t = line.trim();
       if (t.isEmpty) continue;

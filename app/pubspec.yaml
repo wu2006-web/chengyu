@@ -1,7 +1,7 @@
 name: ziyouchengyu
 description: "字有成语 · 离线成语与古诗学习 App（四年级）"
 publish_to: 'none'
-version: 1.2.0+6
+version: 1.3.0+7
 
 environment:
   sdk: ^3.12.1

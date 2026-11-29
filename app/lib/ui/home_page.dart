@@ -10,7 +10,6 @@ import 'calendar_page.dart';
 import 'daily_test_page.dart';
 import 'idiom_card_page.dart';
 import 'learn_page.dart';
-import 'parent_page.dart';
 import 'games_page.dart';
 import 'quiz_page.dart';
 import 'review_page.dart';
@@ -307,30 +306,38 @@ class _QuickGrid extends StatelessWidget {
       ['📅', '打卡日历', const CalendarPage()],
       ['🧩', '练习场', const GamesPage()],
       ['⚡', '每日一练', const QuizPage(practiceMode: true)],
-      ['👨‍👩‍👧', '家长中心', const ParentPage()],
     ];
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: items.map((e) {
-        return InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => e[2] as Widget)),
-          child: Container(
-            width: 78,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
+        // 用 Expanded 均分宽度，避免固定宽度在窄屏上溢出显示不全
+        return Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.line),
-            ),
-            child: Column(
-              children: [
-                Text(e[0] as String, style: const TextStyle(fontSize: 22)),
-                const SizedBox(height: 4),
-                Text(e[1] as String,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-              ],
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => e[2] as Widget)),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.line),
+                ),
+                child: Column(
+                  children: [
+                    Text(e[0] as String, style: const TextStyle(fontSize: 22)),
+                    const SizedBox(height: 4),
+                    // 文字随宽度自适应，杜绝溢出
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(e[1] as String,
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         );

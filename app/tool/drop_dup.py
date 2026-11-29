@@ -44,7 +44,7 @@ def main():
     existing = collect_existing(batch)
     with open(path, encoding='utf-8') as f:
         lines = f.read().split('\n')
-    kept, dropped = [], []
+    kept, dropped, seen = [], [], set()
     for line in lines:
         t = line.strip()
         if not t:
@@ -53,8 +53,12 @@ def main():
         word = t.split('|')[0].strip()
         if word in existing:
             dropped.append(word)
-        else:
-            kept.append(line)
+            continue
+        if word in seen:          # 批内重复
+            dropped.append(word)
+            continue
+        seen.add(word)
+        kept.append(line)
     with open(path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(kept))
     kept_n = len([x for x in kept if x.strip()])

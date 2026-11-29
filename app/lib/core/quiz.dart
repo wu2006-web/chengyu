@@ -15,6 +15,15 @@ enum QuestionType {
   dictation,
   poemFill,
   poemListen,
+
+  /// 近义选词：哪个成语与题干意思最接近
+  synonymMatch,
+
+  /// 反义选词：哪个成语与题干意思最相反
+  antonymMatch,
+
+  /// 例句填空：把句子补充完整
+  exampleFill,
 }
 
 extension QuestionTypeLabel on QuestionType {
@@ -27,6 +36,9 @@ extension QuestionTypeLabel on QuestionType {
         QuestionType.dictation: '默写成语',
         QuestionType.poemFill: '诗句填空',
         QuestionType.poemListen: '听写诗句',
+        QuestionType.synonymMatch: '近义选词',
+        QuestionType.antonymMatch: '反义选词',
+        QuestionType.exampleFill: '例句填空',
       }[this]!;
 
   /// 是否需要文本输入（而非选项）
@@ -65,6 +77,7 @@ class QuizBuilder {
     required QuestionType type,
     required Idiom idiom,
     required List<Idiom> pool,
+    List<String> relatedWords = const [],
     Random? random,
   }) {
     final rng = random ?? Random();
@@ -77,6 +90,55 @@ class QuizBuilder {
           options: opts,
           answerIndex: opts.indexOf(idiom.text),
           hint: idiom.keywords,
+        );
+      case QuestionType.synonymMatch:
+      case QuestionType.antonymMatch:
+        // 没有配对词就不出关系题，退回「看义选词」
+        if (relatedWords.isEmpty) {
+          final opts0 = _options(idiom.text, pool, rng, (e) => e.text);
+          return Question(
+            type: QuestionType.meaningToWord,
+            prompt: idiom.meaning,
+            options: opts0,
+            answerIndex: opts0.indexOf(idiom.text),
+            hint: idiom.keywords,
+          );
+        }
+        final rel = relatedWords[rng.nextInt(relatedWords.length)];
+        final opts = _options(rel, pool, rng, (e) => e.text);
+        final isSyn = type == QuestionType.synonymMatch;
+        return Question(
+          type: type,
+          prompt: isSyn
+              ? '下面哪个成语和「${idiom.text}」意思最接近？'
+              : '下面哪个成语和「${idiom.text}」意思最相反？',
+          options: opts,
+          answerIndex: opts.indexOf(rel),
+          hint: idiom.meaning,
+        );
+      case QuestionType.exampleFill:
+        // 例句里没有该成语就挖不了空，退回「看义选词」
+        final sentence = idiom.example1.contains(idiom.text)
+            ? idiom.example1
+            : (idiom.example2.contains(idiom.text) ? idiom.example2 : '');
+        if (sentence.isEmpty) {
+          final opts0 = _options(idiom.text, pool, rng, (e) => e.text);
+          return Question(
+            type: QuestionType.meaningToWord,
+            prompt: idiom.meaning,
+            options: opts0,
+            answerIndex: opts0.indexOf(idiom.text),
+            hint: idiom.keywords,
+          );
+        }
+        final blanked = sentence.replaceAll(idiom.text, '（　　）');
+        final opts = _options(idiom.text, pool, rng, (e) => e.text);
+        return Question(
+          type: type,
+          prompt: '把句子补充完整：\n$blanked',
+          options: opts,
+          answerIndex: opts.indexOf(idiom.text),
+          hint: idiom.meaning,
         );
       case QuestionType.pinyinToWord:
         final opts = _options(idiom.text, pool, rng, (e) => e.text);

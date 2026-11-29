@@ -12,6 +12,7 @@
 /// 4. 总题量默认 10 题，题量不足时按实际可用条目缩减。
 library;
 
+import '../core/quiz.dart';
 import '../data/models.dart';
 
 /// 一份自测卷
@@ -20,6 +21,7 @@ class TestPlan {
     required this.idioms,
     required this.poems,
     required this.unfamiliarCount,
+    this.idiomTypes = const [],
   });
 
   /// 参与测试的成语（生疏条目排在前面）
@@ -30,6 +32,9 @@ class TestPlan {
 
   /// 本卷包含的生疏条目数
   final int unfamiliarCount;
+
+  /// 每条成语题对应的题型（与 idioms 一一对应）
+  final List<QuestionType> idiomTypes;
 
   int get total => idioms.length + poems.length;
 
@@ -48,6 +53,8 @@ class DailyTestPlanner {
     List<Poem> unfamiliarPoems = const [],
     int total = 10,
     double unfamiliarRatio = 0.4,
+    int relationQuota = 4,
+    int exampleQuota = 2,
   }) {
     // 1) 生疏条目优先（去重，取前若干）
     final unfIdioms = <Idiom>[];
@@ -110,7 +117,47 @@ class DailyTestPlanner {
       idioms: idioms,
       poems: poems,
       unfamiliarCount: unfIdiomTake.length + unfPoemTake.length,
+      idiomTypes: planTypes(
+        idioms.length,
+        relationQuota: relationQuota,
+        exampleQuota: exampleQuota,
+      ),
     );
+  }
+
+  /// 题型配比：穿插近义/反义选词与例句填空，其余按基础题型轮转。
+  ///
+  /// 关系题用于"加深理解"——不只是记住词义，还要知道它和哪些词接近/相反、
+  /// 在句子里怎么用。
+  static List<QuestionType> planTypes(
+    int count, {
+    int relationQuota = 4,
+    int exampleQuota = 2,
+  }) {
+    const base = [
+      QuestionType.meaningToWord,
+      QuestionType.missingChar,
+      QuestionType.pinyinToWord,
+      QuestionType.arrange,
+      QuestionType.dictation,
+    ];
+    final out = <QuestionType>[];
+    var rel = 0;
+    var ex = 0;
+    var alt = 0;
+    for (var i = 0; i < count; i++) {
+      if (rel < relationQuota && i % 2 == 1) {
+        out.add(alt % 2 == 0 ? QuestionType.synonymMatch : QuestionType.antonymMatch);
+        rel++;
+        alt++;
+      } else if (ex < exampleQuota && i % 4 == 2) {
+        out.add(QuestionType.exampleFill);
+        ex++;
+      } else {
+        out.add(base[i % base.length]);
+      }
+    }
+    return out;
   }
 
   /// 按 L1→L4 轮转取词，直到取满配额或用尽

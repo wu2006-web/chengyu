@@ -62,6 +62,8 @@ class _DailyTestPageState extends State<DailyTestPage> {
   int idiomTotal = 0;
   int poemCorrect = 0;
   int poemTotal = 0;
+  int understandingCorrect = 0;
+  int understandingTotal = 0;
   int unfamiliarInPaper = 0;
   List<String> failedTitles = [];
   DateTime startedAt = DateTime.now();
@@ -84,12 +86,17 @@ class _DailyTestPageState extends State<DailyTestPage> {
     final unfIdioms = await repo.unfamiliarIdioms();
     final unfPoems = await repo.unfamiliarPoems();
 
+    final synPairs = await repo.synonymPairs();
+    final antPairs = await repo.antonymPairs();
+
     final plan = DailyTestPlanner.plan(
       learnedByLevel: learnedByLevel,
       learnedPoems: learnedPoems,
       unfamiliarIdioms: unfIdioms,
       unfamiliarPoems: unfPoems,
       total: 10,
+      relationQuota: 4,
+      exampleQuota: 2,
     );
 
     final pool = await repo.allIdioms();
@@ -97,24 +104,46 @@ class _DailyTestPageState extends State<DailyTestPage> {
     final unfIdiomIds = unfIdioms.map((e) => e.id).toSet();
     final unfPoemIds = unfPoems.map((e) => e.id).toSet();
 
+    // 能出"近义/反义"题的已学成语
+    final relationReady = plan.idioms
+        .where((e) => (synPairs[e.text] ?? const []).isNotEmpty ||
+            (antPairs[e.text] ?? const []).isNotEmpty)
+        .toList();
+
     final list = <_Q>[];
-    for (final i in plan.idioms) {
+    for (var idx = 0; idx < plan.idioms.length; idx++) {
+      var idiom = plan.idioms[idx];
+      var type = idx < plan.idiomTypes.length
+          ? plan.idiomTypes[idx]
+          : QuestionType.meaningToWord;
+
+      // 关系题需要该词条确有配对，否则换一个有配对的已学词条
+      if (type == QuestionType.synonymMatch || type == QuestionType.antonymMatch) {
+        final has = type == QuestionType.synonymMatch
+            ? (synPairs[idiom.text] ?? const []).isNotEmpty
+            : (antPairs[idiom.text] ?? const []).isNotEmpty;
+        if (!has && relationReady.isNotEmpty) {
+          idiom = relationReady[(idx + 1) % relationReady.length];
+        }
+      }
+
+      final question = _idiomQuestion(idiom, pool, type, synPairs, antPairs);
       list.add(_Q(
-        question: _idiomQuestion(i, pool, list.length),
-        label: '${i.levelName} 成语',
+        question: question,
+        label: '${idiom.levelName} 成语 · ${question.type.label}',
         kind: 0,
-        itemId: i.id,
-        level: i.level,
-        title: i.text,
+        itemId: idiom.id,
+        level: idiom.level,
+        title: idiom.text,
       ));
-      if (unfIdiomIds.contains(i.id)) {
+      if (unfIdiomIds.contains(idiom.id)) {
         list[list.length - 1] = _Q(
-          question: list.last.question,
-          label: '${i.levelName} 成语 · 生疏',
+          question: question,
+          label: '${idiom.levelName} 成语 · 生疏',
           kind: 0,
-          itemId: i.id,
-          level: i.level,
-          title: i.text,
+          itemId: idiom.id,
+          level: idiom.level,
+          title: idiom.text,
         );
       }
     }
@@ -138,18 +167,32 @@ class _DailyTestPageState extends State<DailyTestPage> {
     });
   }
 
-  /// 成语题型随级别递进
-  Question _idiomQuestion(Idiom idiom, List<Idiom> pool, int seq) {
-    final types = switch (idiom.level) {
-      1 => [QuestionType.meaningToWord, QuestionType.pinyinToWord],
-      2 => [QuestionType.missingChar, QuestionType.meaningToWord],
-      3 => [QuestionType.dictation, QuestionType.arrange],
-      _ => [QuestionType.dictation, QuestionType.missingChar, QuestionType.arrange],
-    };
+  /// 按规划题型出题；不适用时退回「看义选词」
+  Question _idiomQuestion(
+    Idiom idiom,
+    List<Idiom> pool,
+    QuestionType planned,
+    Map<String, List<String>> synPairs,
+    Map<String, List<String>> antPairs,
+  ) {
+    var type = planned;
+    var related = const <String>[];
+    if (type == QuestionType.synonymMatch) {
+      related = synPairs[idiom.text] ?? const [];
+      if (related.isEmpty) type = QuestionType.meaningToWord;
+    } else if (type == QuestionType.antonymMatch) {
+      related = antPairs[idiom.text] ?? const [];
+      if (related.isEmpty) type = QuestionType.meaningToWord;
+    } else if (type == QuestionType.exampleFill) {
+      final hasExample = idiom.example1.contains(idiom.text) ||
+          idiom.example2.contains(idiom.text);
+      if (!hasExample) type = QuestionType.meaningToWord;
+    }
     return QuizBuilder.buildIdiom(
-      type: types[seq % types.length],
+      type: type,
       idiom: idiom,
       pool: pool,
+      relatedWords: related,
     );
   }
 
@@ -386,6 +429,15 @@ class _DailyTestPageState extends State<DailyTestPage> {
     } else {
       poemTotal++;
     }
+    // 理解题（近义/反义/例句）单独统计
+    final type = q.question.type;
+    final isUnderstanding = type == QuestionType.synonymMatch ||
+        type == QuestionType.antonymMatch ||
+        type == QuestionType.exampleFill;
+    if (isUnderstanding) {
+      understandingTotal++;
+      if (ok) understandingCorrect++;
+    }
   }
 
   void _next() {
@@ -467,6 +519,8 @@ class _DailyTestPageState extends State<DailyTestPage> {
       idiomCorrect = 0;
       idiomTotal = 0;
       poemCorrect = 0;
+      understandingCorrect = 0;
+      understandingTotal = 0;
       failedTitles = [];
       _rightList.clear();
       startedAt = DateTime.now();
@@ -516,6 +570,8 @@ class _DailyTestPageState extends State<DailyTestPage> {
                 _rateRow('成语', idiomCorrect, idiomTotal),
                 const SizedBox(height: 8),
                 _rateRow('古诗', poemCorrect, poemTotal),
+                const SizedBox(height: 8),
+                _rateRow('理解题（近义/反义/例句）', understandingCorrect, understandingTotal),
                 const SizedBox(height: 14),
                 Text(
                   passed

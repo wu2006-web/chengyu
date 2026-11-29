@@ -1,0 +1,34 @@
+{
+  // ===== Git 集成：确保文件树显示状态图标、右键菜单带 Git 操作 =====
+  "git.enabled": true,
+  "git.path": "C:\\\\Program Files\\\\Git\\\\cmd\\\\git.exe",
+  "git.autoRepositoryDetection": true,
+  "git.autoRepositoryDetectionSubFolders": true,
+  "git.openRepositoryInParentFolders": "always",
+  "git.ignoreRepositoryWarning": false,
+  "git.promptToSave": "never",
+  "git.confirmSync": false,
+  "git.pruneOnFetch": true,
+
+  // ===== 源代码管理面板：树状视图 + 常驻仓库 =====
+  "scm.defaultViewMode": "tree",
+  "scm.alwaysShowRepositories": true,
+  "scm.diffDecorations": "all",
+
+  // ===== 文件资源管理器：显示 .git 等隐藏目录 =====
+  "files.exclude": {
+    "**/.git": false
+  },
+  "explorer.excludeGitIgnore": false,
+
+  // ===== 基础规范 =====
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "[dart]": {
+    "editor.formatOnSave": true,
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true,
+    "editor.rulers": [80]
+  }
+}

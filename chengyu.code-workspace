@@ -1,0 +1,9 @@
+{
+  "folders": [
+    { "path": "." }
+  ],
+  "settings": {
+    "git.autoRepositoryDetection": "subFolders",
+    "scm.defaultViewMode": "tree"
+  }
+}

@@ -1,4 +1,4 @@
-/// 练习场：成语接龙 / 成语连消 / 近义配对 / 反义配对 / 飞花令（PRD FR-6）。
+/// 练习场：成语接龙 / 成语连消 / 近义配对 / 反义配对 / 飞花令 / 拼音谜（PRD FR-6）。
 library;
 
 import 'dart:math';
@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/chain.dart';
+import '../core/pinyin_quiz.dart';
 import '../core/relations.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
@@ -23,17 +25,19 @@ class _GamesPageState extends State<GamesPage> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 5,
+      length: 6,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('练习场'),
           bottom: const TabBar(
+            isScrollable: true,
             tabs: [
               Tab(text: '接龙'),
               Tab(text: '连消'),
               Tab(text: '近义'),
               Tab(text: '反义'),
               Tab(text: '飞花令'),
+              Tab(text: '拼音'),
             ],
           ),
         ),
@@ -44,6 +48,7 @@ class _GamesPageState extends State<GamesPage> {
             RelationGame(kind: RelationKind.synonym),
             RelationGame(kind: RelationKind.antonym),
             FeihuaGame(),
+            PinyinQuizGame(),
           ],
         ),
       ),
@@ -51,7 +56,10 @@ class _GamesPageState extends State<GamesPage> {
   }
 }
 
-/// 成语接龙：上一条的末字，接出下一条
+/// 成语接龙：上一条的**末字**接出下一条的**首字**，链条连贯。
+///
+/// 与「末字四选一」的区别：接对的成语就是下一环的起点，
+/// 孩子要连续接下去，中间断了不算完成。
 class ChainGame extends StatefulWidget {
   const ChainGame({super.key});
 
@@ -61,88 +69,452 @@ class ChainGame extends StatefulWidget {
 
 class _ChainGameState extends State<ChainGame> {
   final Random _rng = Random();
-  List<Idiom> all = [];
-  Idiom? current;
-  List<String> options = [];
-  String? answer;
+  List<Idiom> pool = [];
+  Map<String, List<Idiom>> index = {};
+  ChainQuestion? question;
+  List<Idiom> chain = [];
+  Idiom? selected;
+  bool revealed = false;
   int score = 0;
   int combo = 0;
   int mistakes = 0;
   bool ready = false;
+  bool showPinyin = true;
+  bool deadEnd = false;
+  ChainDifficulty difficulty = ChainDifficulty.easy;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  Future<void> _start() async {
+  Future<void> _load() async {
     final s = context.read<AppState>();
-    final list = await s.repo.allIdioms();
+    final all = await s.repo.allIdioms();
     if (!mounted) return;
+    _applyDifficulty(all);
+  }
+
+  /// 切换难度会重开一条链
+  void _applyDifficulty(List<Idiom> all) {
+    final p = filterByLevel(all, difficulty);
     setState(() {
-      all = list;
+      pool = p;
+      index = buildChainIndex(p);
       score = 0;
       combo = 0;
       mistakes = 0;
+      chain = [];
+      selected = null;
+      revealed = false;
+      deadEnd = false;
       ready = true;
+    });
+    _startNewChain();
+  }
+
+  /// 另起一条链
+  void _startNewChain() {
+    final starters = chainStarters(pool, index);
+    if (starters.isEmpty) {
+      setState(() {
+        deadEnd = true;
+        question = null;
+      });
+      return;
+    }
+    final base = starters[_rng.nextInt(starters.length)];
+    setState(() {
+      chain = [base];
+      selected = null;
+      revealed = false;
+      deadEnd = false;
     });
     _nextRound();
   }
 
-  /// 生成下一轮：给出一个成语，展示末字，4 选 1
+  /// 以链条最后一环为起点出下一题
   void _nextRound() {
-    if (all.isEmpty) return;
-    final pool = all.where((e) => e.text.length >= 2).toList();
-    final base = pool[_rng.nextInt(pool.length)];
-    final lastChar = base.text.substring(base.text.length - 1);
-    final candidates =
-        all.where((e) => e.text.startsWith(lastChar)).toList();
-    if (candidates.isEmpty) {
-      // 该字没有可接的成语，换一个起始成语
-      final alt = pool[_rng.nextInt(pool.length)];
-      setState(() {
-        current = alt;
-        answer = null;
-        options = const [];
-      });
+    if (chain.isEmpty) {
+      _startNewChain();
       return;
     }
-    final correct = candidates[_rng.nextInt(candidates.length)];
-    final wrong = <String>{};
-    var guard = 0;
-    while (wrong.length < 3 && guard < 200) {
-      guard++;
-      final w = pool[_rng.nextInt(pool.length)];
-      if (w.text == correct.text) continue;
-      if (w.text.startsWith(lastChar)) continue;
-      wrong.add(w.text);
-    }
-    final opts = <String>[correct.text, ...wrong]..shuffle(_rng);
+    final q = buildChainQuestion(
+      base: chain.last,
+      index: index,
+      pool: pool,
+      rng: _rng,
+    );
     setState(() {
-      current = base;
-      answer = correct.text;
-      options = opts;
+      question = q;
+      selected = null;
+      revealed = false;
+      deadEnd = q == null;
     });
   }
 
-  void _pick(String option) {
-    if (answer == null) return;
-    if (option == answer) {
+  void _pick(Idiom opt) {
+    final q = question;
+    if (q == null || selected != null) return;
+    final ok = opt.text == q.answer.text;
+    setState(() {
+      selected = opt;
+      revealed = !ok;
+    });
+    if (ok) {
       combo += 1;
       score += 10 + combo * 2;
+      chain.add(opt);
       if (combo % 5 == 0) {
         context.read<AppState>().recordGameDone();
       }
+      Future.delayed(const Duration(milliseconds: 420), () {
+        if (mounted) _nextRound();
+      });
     } else {
       combo = 0;
       mistakes += 1;
       score = max(0, score - 5);
     }
-    setState(() {});
-    Future.delayed(const Duration(milliseconds: 450), () {
-      if (mounted) _nextRound();
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (!ready) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final q = question;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        SectionCard(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              StatTile(label: '得分', value: '$score'),
+              StatTile(label: '链条', value: '${chain.length}'),
+              StatTile(label: '失误', value: '$mistakes'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('难度',
+                  style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (final d in ChainDifficulty.values) ...[
+                    ChoiceChip(
+                      label: Text(d.label),
+                      selected: difficulty == d,
+                      onSelected: (_) async {
+                        setState(() => difficulty = d);
+                        final all =
+                            await context.read<AppState>().repo.allIdioms();
+                        if (mounted) _applyDifficulty(all);
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(difficulty.desc,
+                  style:
+                      const TextStyle(fontSize: 12, color: AppColors.inkSoft)),
+              const Divider(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('显示拼音提示',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  Switch(
+                    value: showPinyin,
+                    onChanged: (v) => setState(() => showPinyin = v),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (chain.isNotEmpty)
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('接龙链条',
+                    style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 38,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: chain.length,
+                    separatorBuilder: (_, _) => const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Icon(Icons.arrow_forward,
+                          size: 16, color: AppColors.inkSoft),
+                    ),
+                    itemBuilder: (_, i) => SmallTag(chain[i].text,
+                        color: i == chain.length - 1
+                            ? AppColors.cinnabar
+                            : AppColors.teal),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 12),
+        if (deadEnd)
+          SectionCard(
+            child: Column(
+              children: [
+                const Text('😵 这条接不下去了',
+                    style:
+                        TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                const Text('换个成语重新开始一条新链',
+                    style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('换一条'),
+                  onPressed: _startNewChain,
+                ),
+              ],
+            ),
+          )
+        else if (q != null)
+          SectionCard(
+            child: Column(
+              children: [
+                Text('请接出「${q.targetChar}」字开头的成语',
+                    style:
+                        const TextStyle(fontSize: 13, color: AppColors.inkSoft)),
+                const SizedBox(height: 8),
+                Text(q.targetChar,
+                    style: const TextStyle(
+                        fontSize: 52, fontWeight: FontWeight.w800)),
+                if (showPinyin && q.targetPinyin.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(q.targetPinyin,
+                      style: const TextStyle(
+                          fontSize: 15,
+                          color: AppColors.cinnabar,
+                          letterSpacing: 1)),
+                ],
+                const SizedBox(height: 8),
+                Text('上一个成语：${q.base.text}',
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.inkSoft)),
+              ],
+            ),
+          ),
+        const SizedBox(height: 12),
+        if (q != null)
+          for (final o in q.options)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _ChainOption(
+                idiom: o,
+                showPinyin: showPinyin,
+                state: selected == null
+                    ? _OptionState.idle
+                    : (o.text == q.answer.text
+                        ? _OptionState.correct
+                        : (o.text == selected!.text
+                            ? _OptionState.wrong
+                            : _OptionState.idle)),
+                onTap: () => _pick(o),
+              ),
+            ),
+        if (revealed && q != null) ...[
+          const SizedBox(height: 4),
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('正确答案是「${q.answer.text}」',
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.teal)),
+                if (q.answer.meaning.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(q.answer.meaning,
+                      style: const TextStyle(fontSize: 13, height: 1.5)),
+                ],
+                if (q.answer.example1.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(q.answer.example1,
+                      style: const TextStyle(
+                          fontSize: 13, height: 1.5, color: AppColors.inkSoft)),
+                ],
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _nextRound,
+                    child: const Text('知道了，继续接'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+/// 选项的视觉状态
+enum _OptionState { idle, correct, wrong }
+
+/// 接龙 / 拼音谜的选项：成语 + 拼音，并对答对/答错给出颜色反馈
+class _ChainOption extends StatelessWidget {
+  const _ChainOption({
+    required this.idiom,
+    required this.onTap,
+    this.showPinyin = true,
+    this.state = _OptionState.idle,
+  });
+
+  final Idiom idiom;
+  final VoidCallback onTap;
+  final bool showPinyin;
+  final _OptionState state;
+
+  @override
+  Widget build(BuildContext context) {
+    Color border;
+    Color bg;
+    Color textColor;
+    switch (state) {
+      case _OptionState.correct:
+        border = AppColors.teal;
+        bg = const Color(0xFFEAF6F3);
+        textColor = AppColors.teal;
+        break;
+      case _OptionState.wrong:
+        border = AppColors.cinnabar;
+        bg = const Color(0xFFFBEDEA);
+        textColor = AppColors.cinnabar;
+        break;
+      case _OptionState.idle:
+        border = AppColors.line;
+        bg = Colors.white;
+        textColor = AppColors.ink;
+    }
+    final py = idiom.pinyin.trim();
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: border, width: 1.5),
+        ),
+        child: Column(
+          children: [
+            Text(idiom.text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: textColor)),
+            if (showPinyin && py.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(py,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.inkSoft,
+                      letterSpacing: 0.5)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 拼音谜：给出成语的拼音，从四个成语里选出对应的一个。
+///
+/// 与「听音选成语」互补 —— 那个练耳朵（TTS 读成语），这个练眼睛（看拼音认字）。
+class PinyinQuizGame extends StatefulWidget {
+  const PinyinQuizGame({super.key});
+
+  @override
+  State<PinyinQuizGame> createState() => _PinyinQuizGameState();
+}
+
+class _PinyinQuizGameState extends State<PinyinQuizGame> {
+  final Random _rng = Random();
+  List<Idiom> pool = [];
+  PinyinQuestion? question;
+  Idiom? selected;
+  int score = 0;
+  int combo = 0;
+  int mistakes = 0;
+  bool ready = false;
+  bool revealed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _load() async {
+    final s = context.read<AppState>();
+    final all = await s.repo.allIdioms();
+    if (!mounted) return;
+    setState(() {
+      pool = all.where((e) => e.text.length == 4).toList();
+      ready = true;
     });
+    _next();
+  }
+
+  void _next() {
+    final q = buildPinyinQuestion(pool: pool, rng: _rng);
+    setState(() {
+      question = q;
+      selected = null;
+      revealed = false;
+    });
+  }
+
+  void _pick(Idiom opt) {
+    final q = question;
+    if (q == null || selected != null) return;
+    final ok = opt.text == q.answer.text;
+    setState(() {
+      selected = opt;
+      revealed = !ok;
+    });
+    if (ok) {
+      combo += 1;
+      score += 10 + combo * 2;
+      if (combo % 5 == 0) {
+        context.read<AppState>().recordGameDone();
+      }
+      Future.delayed(const Duration(milliseconds: 420), () {
+        if (mounted) _next();
+      });
+    } else {
+      combo = 0;
+      mistakes += 1;
+      score = max(0, score - 5);
+    }
   }
 
   @override
@@ -150,7 +522,7 @@ class _ChainGameState extends State<ChainGame> {
     if (!ready) {
       return const Center(child: CircularProgressIndicator());
     }
-    final c = current;
+    final q = question;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -165,40 +537,73 @@ class _ChainGameState extends State<ChainGame> {
           ),
         ),
         const SizedBox(height: 12),
-        if (c != null) ...[
+        if (q != null) ...[
           SectionCard(
             child: Column(
               children: [
-                const Text('请接出下面这个字的成语',
+                const Text('下面这串拼音是哪个成语？',
                     style: TextStyle(fontSize: 13, color: AppColors.inkSoft)),
-                const SizedBox(height: 10),
-                Text(c.text.substring(c.text.length - 1),
+                const SizedBox(height: 12),
+                Text(q.pinyin,
+                    textAlign: TextAlign.center,
                     style: const TextStyle(
-                        fontSize: 46, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 6),
-                Text('上一个成语：${c.text}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.inkSoft)),
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.cinnabar,
+                        letterSpacing: 2)),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          for (final o in options)
+          for (final o in q.options)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: _TapOption(
-                text: o,
-                color: answer == null
-                    ? AppColors.ink
-                    : (o == answer ? AppColors.teal : AppColors.inkSoft),
+              child: _ChainOption(
+                idiom: o,
+                showPinyin: false,
+                state: selected == null
+                    ? _OptionState.idle
+                    : (o.text == q.answer.text
+                        ? _OptionState.correct
+                        : (o.text == selected!.text
+                            ? _OptionState.wrong
+                            : _OptionState.idle)),
                 onTap: () => _pick(o),
               ),
             ),
+          if (revealed) ...[
+            const SizedBox(height: 4),
+            SectionCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('「${q.answer.text}」',
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.teal)),
+                  if (q.answer.meaning.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(q.answer.meaning,
+                        style: const TextStyle(fontSize: 13, height: 1.5)),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: _next,
+                      child: const Text('下一题'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ],
     );
   }
 }
-
 /// 通用可点选项
 class _TapOption extends StatelessWidget {
   const _TapOption({required this.text, required this.onTap, this.color});

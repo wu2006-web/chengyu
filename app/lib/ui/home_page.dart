@@ -68,6 +68,8 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 14),
                 if (daily != null) _DailyCard(idiom: daily!, onOpen: _openDaily),
                 const SizedBox(height: 14),
+                if (daily != null) _ChainCard(idiom: daily!, onOpen: _openChain),
+                const SizedBox(height: 14),
                 _TestCard(state: s),
                 const SizedBox(height: 14),
                 const _QuickGrid(),
@@ -102,6 +104,58 @@ class _HomePageState extends State<HomePage> {
     if (daily == null) return;
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => IdiomCardPage(idiomId: daily!.id)),
+    );
+  }
+
+  /// 直接进入接龙，并以今日成语为第一条
+  void _openChain() {
+    if (daily == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => GamesPage(initialTab: 0, chainStartId: daily!.id),
+      ),
+    );
+  }
+}
+
+/// 接龙直达入口：用今日成语的末字开始接
+class _ChainCard extends StatelessWidget {
+  const _ChainCard({required this.idiom, required this.onOpen});
+
+  final Idiom idiom;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final tail =
+        idiom.text.isEmpty ? '' : idiom.text.substring(idiom.text.length - 1);
+    return SectionCard(
+      onTap: onOpen,
+      child: Row(
+        children: [
+          const Text('🐉', style: TextStyle(fontSize: 26)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('成语接龙',
+                    style: TextStyle(fontSize: 12, color: AppColors.inkSoft)),
+                const SizedBox(height: 2),
+                Text(
+                  tail.isEmpty ? '接下去，看你能接多长' : '从「$tail」接下去',
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 2),
+                const Text('末字读音相同就能接上',
+                    style: TextStyle(fontSize: 12, color: AppColors.inkSoft)),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right),
+        ],
+      ),
     );
   }
 }

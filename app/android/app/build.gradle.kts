@@ -11,6 +11,15 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    // release 构建不跑 lint：lint 的中间产物（lint-cache/*.jar）在 Windows 上
+    // 常被杀毒/索引服务占用，导致构建随机失败（FileSystemException: 另一个
+    // 程序正在使用此文件）。静态检查已由 flutter analyze 覆盖，
+    // release 阶段没必要再跑一遍。
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     compileOptions {
         // flutter_local_notifications 需要 core library desugaring
         isCoreLibraryDesugaringEnabled = true

@@ -15,7 +15,17 @@ import 'theme.dart';
 import 'widgets.dart';
 
 class GamesPage extends StatefulWidget {
-  const GamesPage({super.key});
+  const GamesPage({
+    super.key,
+    this.initialTab = 0,
+    this.chainStartId,
+  });
+
+  /// 初始选中的 Tab（0 接龙 / 1 拼音 / 2 连消 / 3 近义 / 4 反义 / 5 飞花令）
+  final int initialTab;
+
+  /// 接龙的起始成语 id；为空则随机挑一条能接的。
+  final int? chainStartId;
 
   @override
   State<GamesPage> createState() => _GamesPageState();
@@ -26,6 +36,7 @@ class _GamesPageState extends State<GamesPage> {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 6,
+      initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('练习场'),
@@ -33,22 +44,23 @@ class _GamesPageState extends State<GamesPage> {
             isScrollable: true,
             tabs: [
               Tab(text: '接龙'),
+              Tab(text: '拼音'),
               Tab(text: '连消'),
               Tab(text: '近义'),
               Tab(text: '反义'),
               Tab(text: '飞花令'),
-              Tab(text: '拼音'),
             ],
           ),
         ),
-        body: const TabBarView(
+        // 不能用 const：接龙要接收运行时才确定的起始成语 id
+        body: TabBarView(
           children: [
-            ChainGame(),
-            MatchGame(),
-            RelationGame(kind: RelationKind.synonym),
-            RelationGame(kind: RelationKind.antonym),
-            FeihuaGame(),
-            PinyinQuizGame(),
+            ChainGame(startWith: widget.chainStartId),
+            const PinyinQuizGame(),
+            const MatchGame(),
+            const RelationGame(kind: RelationKind.synonym),
+            const RelationGame(kind: RelationKind.antonym),
+            const FeihuaGame(),
           ],
         ),
       ),
@@ -61,7 +73,11 @@ class _GamesPageState extends State<GamesPage> {
 /// 与「末字四选一」的区别：接对的成语就是下一环的起点，
 /// 孩子要连续接下去，中间断了不算完成。
 class ChainGame extends StatefulWidget {
-  const ChainGame({super.key});
+  const ChainGame({super.key, this.startWith});
+
+  /// 指定的起始成语 id（如首页「今日一成语」）。
+  /// 该成语若接不下去（末字无同音后继），会自动改用随机起点。
+  final int? startWith;
 
   @override
   State<ChainGame> createState() => _ChainGameState();
@@ -111,22 +127,38 @@ class _ChainGameState extends State<ChainGame> {
       deadEnd = false;
       ready = true;
     });
-    _startNewChain();
+    _startNewChain(usePreferred: true);
   }
 
   /// 另起一条链
-  void _startNewChain() {
+  ///
+  /// [usePreferred] 为真时优先用 [ChainGame.startWith] 指定的成语开头
+  /// （首页「今日一成语」进来时用得上）；点「换一条」时传 false，
+  /// 否则每次换链都会跳回同一个成语。
+  void _startNewChain({bool usePreferred = false}) {
     final starters = chainStarters(pool, index);
-    if (starters.isEmpty) {
+    Idiom? base;
+    final want = widget.startWith;
+    if (usePreferred && want != null) {
+      final hit = pool.where((e) => e.id == want);
+      if (hit.isNotEmpty) {
+        final cand = hit.first;
+        // 指定成语若接不下去就放弃，改用随机起点
+        if (index[chainKey(cand)]?.isNotEmpty ?? false) base = cand;
+      }
+    }
+    if (base == null && starters.isNotEmpty) {
+      base = starters[_rng.nextInt(starters.length)];
+    }
+    if (base == null) {
       setState(() {
         deadEnd = true;
         question = null;
       });
       return;
     }
-    final base = starters[_rng.nextInt(starters.length)];
     setState(() {
-      chain = [base];
+      chain = [base!];
       selected = null;
       revealed = false;
       deadEnd = false;

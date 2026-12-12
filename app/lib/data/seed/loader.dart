@@ -38,6 +38,24 @@ import 'batch28.dart';
 import 'batch29.dart';
 import 'batch30.dart';
 import 'batch31.dart';
+import 'batch32.dart';
+import 'batch33.dart';
+import 'batch34.dart';
+import 'batch35.dart';
+import 'batch36.dart';
+import 'batch37.dart';
+import 'batch38.dart';
+import 'batch39.dart';
+import 'batch40.dart';
+import 'batch41.dart';
+import 'batch42.dart';
+import 'batch43.dart';
+import 'batch44.dart';
+import 'batch45.dart';
+import 'batch46.dart';
+import 'batch47.dart';
+import 'batch48.dart';
+import 'batch49.dart';
 import 'idioms_l1a.dart';
 import 'idioms_l1b.dart';
 import 'idioms_l1c.dart';
@@ -49,6 +67,7 @@ import 'poems_a.dart';
 import 'poems_b.dart';
 import 'poems_c.dart';
 import 'poems_d.dart';
+import 'poems_e.dart';
 
 List<String> _split(String row, String sep) =>
     row.split(sep).map((e) => e.trim()).toList();
@@ -135,6 +154,24 @@ List<Map<String, Object?>> loadSeedIdioms() {
     seedIdioms_batch29Rows,
     seedIdioms_batch30Rows,
     seedIdioms_batch31Rows,
+    seedIdioms_batch32Rows,
+    seedIdioms_batch33Rows,
+    seedIdioms_batch34Rows,
+    seedIdioms_batch35Rows,
+    seedIdioms_batch36Rows,
+    seedIdioms_batch37Rows,
+    seedIdioms_batch38Rows,
+    seedIdioms_batch39Rows,
+    seedIdioms_batch40Rows,
+    seedIdioms_batch41Rows,
+    seedIdioms_batch42Rows,
+    seedIdioms_batch43Rows,
+    seedIdioms_batch44Rows,
+    seedIdioms_batch45Rows,
+    seedIdioms_batch46Rows,
+    seedIdioms_batch47Rows,
+    seedIdioms_batch48Rows,
+    seedIdioms_batch49Rows,
   ]) {
     for (final line in row.split('\n')) {
       final t = line.trim();
@@ -162,6 +199,18 @@ void _linkRelations(List<Map<String, Object?>> list) {
   }
 
   void link(String field) {
+    // 记录每个词条「自己写出来的」关系，回填时区分对待：
+    // 原始声明一律保留，只裁剪自动回填的部分。
+    final declared = <String, Set<String>>{};
+    for (final e in list) {
+      final text = e['text'] as String;
+      declared[text] = ((e[field] as String?) ?? '')
+          .split(RegExp(r'[,，、]'))
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+    }
+
     for (final a in list) {
       final text = a['text'] as String;
       final words = ((a[field] as String?) ?? '')
@@ -182,15 +231,62 @@ void _linkRelations(List<Map<String, Object?>> list) {
         b[field] = back.join('、');
       }
     }
+
+    _trimRelation(list, byText, field, declared);
   }
 
   link('synonyms');
   link('antonyms');
 }
 
+/// 近义/反义字段的最大长度（字符数）。
+///
+/// 词条详情页会整段展示这个字段，过长既挤占版面也不利于阅读；
+/// 种子数据里「一成不变」「半途而废」这类通用词被大量词条声明为反义，
+/// 双向化回填后长度会明显超标，这里做一次对称裁剪把它压回上限内。
+const int _kMaxRelationLength = 80;
+
+/// 对称裁剪近义/反义字段：只裁剪「回填」出来的关系，且两端同时移除，
+/// 保证「A 里有 B ⇒ B 里有 A」的双向不变量不被破坏。
+void _trimRelation(
+  List<Map<String, Object?>> list,
+  Map<String, Map<String, Object?>> byText,
+  String field,
+  Map<String, Set<String>> declared,
+) {
+  List<String> split(Object? v) => ((v as String?) ?? '')
+      .split(RegExp(r'[,，、]'))
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
+
+  for (final a in list) {
+    final text = a['text'] as String;
+    final own = split(a[field]);
+    while (own.length > 1 && own.join('、').length > _kMaxRelationLength) {
+      // 优先裁掉「自己没写、只是被回填」的关系；作者原始声明尽量保留。
+      var idx = own.indexWhere((w) => !declared[text]!.contains(w));
+      if (idx < 0) idx = own.length - 1;
+      final dropped = own.removeAt(idx);
+      final b = byText[dropped];
+      if (b != null) {
+        final back = split(b[field]);
+        if (back.remove(text)) b[field] = back.join('、');
+      }
+    }
+    a[field] = own.join('、');
+  }
+}
+
 List<Map<String, Object?>> loadSeedPoems() {
   final list = <Map<String, Object?>>[];
-  for (final row in [seedPoemsARows, seedPoemsBRows, seedPoemsCRows, seedPoemsDRows]) {
+  for (final row in [
+    seedPoemsARows,
+    seedPoemsBRows,
+    seedPoemsCRows,
+    seedPoemsDRows,
+    seedPoemsERows,
+  ]) {
     for (final line in row.split('\n')) {
       final t = line.trim();
       if (t.isEmpty) continue;

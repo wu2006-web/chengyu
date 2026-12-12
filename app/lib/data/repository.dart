@@ -14,7 +14,6 @@ import 'models.dart';
 
 class Repository {
   Repository(this.appDb);
-
   final AppDatabase appDb;
   Database get _d => appDb.db;
 
@@ -535,6 +534,127 @@ class Repository {
     return out;
   }
 
+  // ================= 家长测试抽题策略 =================
+
+  /// 刚被家长测试过的条目，在此天数内不再重复出题。
+  static const int parentTestCooldownDays = 7;
+
+  /// 记录一条家长测试的作答结果（用于冷却期与抽题权重）
+  Future<void> recordParentTest(int itemId, int level, bool correct) async {
+    await _d.insert(
+      'parent_test',
+      {
+        'profile_id': profileId,
+        'item_id': itemId,
+        'level': level,
+        'correct': correct ? 1 : 0,
+        'tested_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// 家长测试的抽题计划
+  ///
+  /// 规则（对应家长诉求「学会的少考、尽量考最近学的」）：
+  /// 1. **冷却期**：最近 [parentTestCooldownDays] 天内已被家长测试过的条目，
+  ///    本次不再出现 —— 避免反复考同一条；
+  /// 2. **最近优先**：优先抽最近学的（last_review_at 越近越优先），
+  ///    趁热打铁检验掌握情况；
+  /// 3. **学会的降权**：已掌握的条目（掌握度≥80 且阶段≥5）排在后面，
+  ///    减少重复考查；
+  /// 4. 冷却期内的条目若仍需凑够题量，会在最后**补位**，
+  ///    保证家长始终能拿到足量题目。
+  Future<ParentTestPick> pickForParentTest(
+    int level,
+    int n, {
+    DateTime? now,
+  }) async {
+    final at = now ?? DateTime.now();
+    final cutoff = at
+        .subtract(const Duration(days: parentTestCooldownDays))
+        .millisecondsSinceEpoch;
+
+    // 该级别已学过的成语 + 它们的复习状态
+    final rows = await _d.rawQuery(
+      'SELECT i.*, r.last_review_at AS lr, r.mastery AS ms, r.stage AS st, '
+      'r.reps AS rp, '
+      '(SELECT pt.tested_at FROM parent_test pt '
+      '  WHERE pt.profile_id = r.profile_id AND pt.item_id = r.item_id) AS pt_at '
+      'FROM idiom i JOIN review_state r ON r.item_id = i.id AND r.kind = ? '
+      'WHERE r.profile_id = ? AND r.reps > 0 AND i.level = ?',
+      [ItemKind.idiom, profileId, level],
+    );
+
+    if (rows.isEmpty) {
+      return ParentTestPick(const [], 0);
+    }
+
+    final candidates = <_PickCandidate>[];
+    var cooldownSkipped = 0;
+    for (final r in rows) {
+      final idiom = Idiom.fromMap(r);
+      final lastReviewAt = r['lr'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(r['lr'] as int);
+      final mastery = (r['ms'] as int?) ?? 0;
+      final stage = (r['st'] as int?) ?? 0;
+      final ptAt = r['pt_at'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(r['pt_at'] as int);
+
+      final inCooldown = ptAt != null && ptAt.millisecondsSinceEpoch >= cutoff;
+      candidates.add(_PickCandidate(
+        idiom: idiom,
+        lastReviewAt: lastReviewAt,
+        mastery: mastery,
+        stage: stage,
+        testedAt: ptAt,
+        inCooldown: inCooldown,
+      ));
+      if (inCooldown) cooldownSkipped++;
+    }
+
+    // 排序：非冷却优先 → 最近学的优先 → 掌握度低的优先
+    candidates.sort((a, b) {
+      if (a.inCooldown != b.inCooldown) return a.inCooldown ? 1 : -1;
+      final aTime = a.lastReviewAt?.millisecondsSinceEpoch ?? 0;
+      final bTime = b.lastReviewAt?.millisecondsSinceEpoch ?? 0;
+      if (aTime != bTime) return bTime.compareTo(aTime);
+      if (a.mastery != b.mastery) return a.mastery.compareTo(b.mastery);
+      return a.idiom.id.compareTo(b.idiom.id);
+    });
+
+    // 已掌握的（掌握度≥80 且阶段≥5）降到后面：学会的少考
+    final mastered = candidates.where((c) => c.isMastered).toList();
+    final notMastered = candidates.where((c) => !c.isMastered).toList();
+    final ordered = <_PickCandidate>[...notMastered, ...mastered];
+
+    // 取前 n 条；若冷却期导致不足，则用冷却条目补齐，保证题量
+    final picked = <Idiom>[];
+    var cooldownUsed = 0;
+    for (final c in ordered) {
+      if (picked.length >= n) break;
+      if (c.inCooldown) {
+        cooldownUsed++;
+        continue;
+      }
+      picked.add(c.idiom);
+    }
+    if (picked.length < n) {
+      for (final c in ordered) {
+        if (picked.length >= n) break;
+        if (picked.any((e) => e.id == c.idiom.id)) continue;
+        picked.add(c.idiom);
+      }
+    }
+
+    return ParentTestPick(
+      picked,
+      cooldownSkipped - cooldownUsed,
+    );
+  }
+
   /// 近义配对表：词条 → 库内互为近义的词条列表（双向一致才计入）
   Future<Map<String, List<String>>> synonymPairs() async {
     final all = await allIdioms();
@@ -777,4 +897,45 @@ class Repository {
       'testPassed': passed,
     };
   }
+}
+
+/// 家长测试的抽题计划
+class ParentTestPick {
+  ParentTestPick(this.idioms, this.cooldownSkipped);
+
+  /// 抽中的成语
+  final List<Idiom> idioms;
+
+  /// 因处于冷却期（近期刚考过）而跳过的条目数
+  final int cooldownSkipped;
+}
+
+/// 家长测试的抽题候选（带排序所需的复习状态）
+class _PickCandidate {
+  _PickCandidate({
+    required this.idiom,
+    required this.lastReviewAt,
+    required this.mastery,
+    required this.stage,
+    required this.testedAt,
+    required this.inCooldown,
+  });
+
+  final Idiom idiom;
+
+  /// 最近一次学习/复习时间（越近越优先考）
+  final DateTime? lastReviewAt;
+
+  final int mastery;
+  final int stage;
+
+  /// 最近一次被家长测试的时间
+  final DateTime? testedAt;
+
+  /// 是否处于冷却期（近期刚考过）
+  final bool inCooldown;
+
+  /// 是否已掌握（掌握度≥80 且阶段≥5）
+  bool get isMastered =>
+      mastery >= Srs.masteryThreshold && stage >= Srs.masteredStage;
 }

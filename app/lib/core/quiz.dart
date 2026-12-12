@@ -16,6 +16,15 @@ enum QuestionType {
   poemFill,
   poemListen,
 
+  /// 古诗：这首诗的作者是谁
+  poemAuthor,
+
+  /// 古诗：下面哪一句出自这首诗
+  poemNextLine,
+
+  /// 古诗：题目对应哪首诗
+  poemTitle,
+
   /// 近义选词：哪个成语与题干意思最接近
   synonymMatch,
 
@@ -36,6 +45,9 @@ extension QuestionTypeLabel on QuestionType {
         QuestionType.dictation: '默写成语',
         QuestionType.poemFill: '诗句填空',
         QuestionType.poemListen: '听写诗句',
+        QuestionType.poemAuthor: '作者是谁',
+        QuestionType.poemNextLine: '下一句是什么',
+        QuestionType.poemTitle: '这是什么诗',
         QuestionType.synonymMatch: '近义选词',
         QuestionType.antonymMatch: '反义选词',
         QuestionType.exampleFill: '例句填空',
@@ -281,6 +293,79 @@ class QuizBuilder {
           answerText: answer,
           hint: poem.author,
         );
+      case QuestionType.poemAuthor:
+        // 从库里取其他诗的作者作干扰项
+        final authors = <String>{poem.author};
+        var guard = 0;
+        while (authors.length < 4 && guard < 200) {
+          guard++;
+          if (pool.isEmpty) break;
+          final a = pool[rng.nextInt(pool.length)].author;
+          if (a.isEmpty || authors.contains(a)) continue;
+          authors.add(a);
+        }
+        final authorOpts = authors.toList()..shuffle(rng);
+        return Question(
+          type: type,
+          prompt: '《${poem.title}》的作者是谁？',
+          options: authorOpts,
+          answerIndex: authorOpts.indexOf(poem.author),
+          answerText: poem.author,
+          hint: '〔${poem.dynasty}〕',
+        );
+      case QuestionType.poemNextLine:
+        // 「上句 → 下句」：从非末句中取一句作为题干
+        if (poem.lines.length < 2) {
+          return Question(
+            type: type,
+            prompt: poem.lines.isEmpty ? poem.title : poem.lines.first,
+            answerText: poem.lines.isEmpty ? '' : poem.lines.first,
+          );
+        }
+        final idx = rng.nextInt(poem.lines.length - 1);
+        final upper = poem.lines[idx];
+        final lower = poem.lines[idx + 1];
+        final lineOpts = <String>{lower};
+        var g2 = 0;
+        while (lineOpts.length < 4 && g2 < 200) {
+          g2++;
+          if (pool.isEmpty) break;
+          final other = pool[rng.nextInt(pool.length)];
+          if (other.title == poem.title || other.lines.isEmpty) continue;
+          final c = other.lines[rng.nextInt(other.lines.length)];
+          if (c == lower || lineOpts.contains(c)) continue;
+          lineOpts.add(c);
+        }
+        final nextOpts = lineOpts.toList()..shuffle(rng);
+        return Question(
+          type: type,
+          prompt: '「$upper」的下一句是？',
+          options: nextOpts,
+          answerIndex: nextOpts.indexOf(lower),
+          answerText: lower,
+          hint: '《${poem.title}》',
+        );
+      case QuestionType.poemTitle:
+        // 给出一句诗，问诗名
+        final line = poem.lines[rng.nextInt(poem.lines.length)];
+        final titles = <String>{poem.title};
+        var guard = 0;
+        while (titles.length < 4 && guard < 200) {
+          guard++;
+          if (pool.isEmpty) break;
+          final t = pool[rng.nextInt(pool.length)].title;
+          if (t.isEmpty || titles.contains(t)) continue;
+          titles.add(t);
+        }
+        final titleOpts = titles.toList()..shuffle(rng);
+        return Question(
+          type: type,
+          prompt: '「$line」出自哪首诗？',
+          options: titleOpts,
+          answerIndex: titleOpts.indexOf(poem.title),
+          answerText: poem.title,
+          hint: '〔${poem.dynasty}〕${poem.author}',
+        );
       case QuestionType.dictation:
         return Question(
           type: type,
@@ -291,6 +376,115 @@ class QuizBuilder {
       default:
         return Question(type: type, prompt: poem.title, answerText: poem.lines.join(''));
     }
+  }
+
+  /// 为一首古诗生成一组练习题（至少 [minCount] 道）。
+  ///
+  /// 「练一练这首诗」需要成组的题：不同诗句各出一道填空，
+  /// 再补上听写、作者、上下句、默写等不同角度，
+  /// 让孩子把这首诗练透，而不是只答一道就结束。
+  static List<Question> buildPoemSet({
+    required Poem poem,
+    required List<Poem> pool,
+    int minCount = 5,
+    Random? random,
+  }) {
+    final rng = random ?? Random();
+    if (poem.lines.isEmpty) {
+      return [buildPoem(type: QuestionType.poemFill, poem: poem, pool: pool, random: rng)];
+    }
+    final out = <Question>[];
+
+    // 题目总数：至少 minCount，且比诗句数多 2 道（给不同角度留名额）
+    final target = (poem.lines.length + 2).clamp(minCount, 10);
+
+    // 1) 填空题：每句诗出一道，最多 target-2 道，
+    //    这样必定留出至少 2 个名额给其它题型，避免全是填空。
+    final fillCount = poem.lines.length.clamp(1, target - 2);
+    for (var i = 0; i < fillCount; i++) {
+      out.add(_fillForLine(poem, pool, i, rng));
+    }
+
+    // 2) 补足到 target：按优先级追加其它角度的题
+    final fillers = <QuestionType>[
+      QuestionType.poemListen,
+      QuestionType.poemNextLine,
+      QuestionType.poemAuthor,
+      QuestionType.poemTitle,
+      QuestionType.dictation,
+    ];
+    var fi = 0;
+    while (out.length < target && fi < fillers.length * 3) {
+      final type = fillers[fi % fillers.length];
+      fi++;
+      out.add(buildPoem(type: type, poem: poem, pool: pool, random: rng));
+    }
+
+    // 3) 名额仍有富余时，把剩余诗句也补上填空题
+    for (var i = fillCount; i < poem.lines.length && out.length < target; i++) {
+      out.add(_fillForLine(poem, pool, i, rng));
+    }
+
+    // 去掉完全重复的题（题干与答案都相同）
+    final seen = <String>{};
+    final unique = <Question>[];
+    for (final q in out) {
+      final key = '${q.type.name}|${q.prompt}|${q.answerText}';
+      if (seen.add(key)) unique.add(q);
+    }
+    return unique;
+  }
+
+  /// 针对指定诗句出一道填空题（挖掉其中一个字）
+  static Question _fillForLine(
+    Poem poem,
+    List<Poem> pool,
+    int lineIndex,
+    Random rng,
+  ) {
+    final line = poem.lines[lineIndex];
+    final chars = line.split('');
+    if (chars.length < 2) {
+      return Question(
+        type: QuestionType.poemFill,
+        prompt: poem.title,
+        answerText: line,
+        blankIndex: lineIndex,
+      );
+    }
+    final cut = rng.nextInt(chars.length - 1);
+    final answer = chars[cut];
+    final distractors = <String>{};
+    var guard = 0;
+    while (distractors.length < 3 && guard < 200) {
+      guard++;
+      final c = chars[rng.nextInt(chars.length)];
+      if (c == answer || distractors.contains(c)) continue;
+      distractors.add(c);
+    }
+    // 干扰项不够时从其他诗句补，保证始终是 4 选 1
+    var g2 = 0;
+    while (distractors.length < 3 && g2 < 200) {
+      g2++;
+      if (pool.isEmpty) break;
+      final other = pool[rng.nextInt(pool.length)];
+      if (other.lines.isEmpty || other.title == poem.title) continue;
+      final c = other.lines[rng.nextInt(other.lines.length)].split('');
+      if (c.isEmpty) continue;
+      final ch = c[rng.nextInt(c.length)];
+      if (ch == answer || distractors.contains(ch)) continue;
+      distractors.add(ch);
+    }
+    final opts = <String>[answer, ...distractors]..shuffle(rng);
+    return Question(
+      type: QuestionType.poemFill,
+      prompt: line.replaceRange(cut, cut + 1, '＿'),
+      options: opts,
+      answerIndex: opts.indexOf(answer),
+      answerText: answer,
+      blankIndex: lineIndex,
+      hint: '第 ${lineIndex + 1} 句',
+    );
   }
 
   /// 构造选项：正确答案 + 3 个干扰项

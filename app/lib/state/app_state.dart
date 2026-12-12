@@ -153,6 +153,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 完整重载（从备份恢复后调用）。
+  ///
+  /// 恢复会重建档案，profile_id 可能与恢复前不同，
+  /// 因此不能只刷新任务，要重新走一遍初始化流程。
+  Future<void> reloadAll() async {
+    try {
+      await _initInner();
+    } catch (e) {
+      debugPrint('恢复后重载失败：$e');
+      initError = '$e';
+    }
+    notifyListeners();
+  }
+
   /// 记录"新学"完成
   Future<void> recordNewLearned(int count) async {
     task = task.copyWith(newDone: task.newDone + count);
@@ -167,6 +181,22 @@ class AppState extends ChangeNotifier {
     await repo.updateTask(task);
     notifyListeners();
     await _autoCheckIn();
+  }
+
+  /// 学完一首古诗。
+  ///
+  /// 与成语一致：首次学完计入「学新」进度，并在今日待学列表中消失。
+  /// 已在复习队列里的（wasNew 为 false）计入「复习」进度。
+  Future<void> learnPoem(Poem poem, {required int quality}) async {
+    final before = await repo.stateOf(poem.id, ItemKind.poem);
+    final wasNew = before.isNew;
+    final next = await repo.grade(poem.id, ItemKind.poem, quality, now);
+    await repo.unlockCollection(poem.id, ItemKind.poem, poem.level, next);
+    if (wasNew) {
+      await recordNewLearned(1);
+    } else {
+      await recordReviewed(1);
+    }
   }
 
   /// 复习一条内容：更新掌握度、生疏状态（连对 2 次移出生疏库）

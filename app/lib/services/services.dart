@@ -2,13 +2,18 @@
 /// 全部在本机完成，不产生任何网络请求。
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+
+import '../data/backup.dart' show kBackupExtension;
 
 /// 朗读服务：优先使用离线语音包，缺失时回退系统 TTS。
 class SpeechService {
@@ -168,10 +173,14 @@ class SpeechService {
 }
 
 /// 备份服务：导出/导入学习数据（家长中心与设置页使用）
+///
+/// 注意：备份的**学习数据**由 [LearningBackup]（data/backup.dart）负责，
+/// 这里只做平台相关的文件选择、保存与分享。
 class BackupService {
   BackupService._();
   static final BackupService instance = BackupService._();
 
+  /// 临时工作目录（分享备份文件时先落盘到这里）
   Future<Directory> backupDir() async {
     final base = await getApplicationSupportDirectory();
     final dir = Directory('${base.path}/backups');
@@ -179,35 +188,55 @@ class BackupService {
     return dir;
   }
 
-  /// 列出本机已有的备份文件
-  Future<List<File>> listBackups() async {
-    final dir = await backupDir();
-    final files = dir
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.zybak'))
-        .toList();
-    files.sort((a, b) => b.path.compareTo(a.path));
-    return files;
+  /// 导出学习数据并保存到**用户指定的位置**。
+  ///
+  /// 走系统文件选择器（SAF），用户可存到「文件」、网盘、微信收藏等
+  /// 应用私有目录之外的位置 —— 这样卸载重装后备份文件依然存在。
+  ///
+  /// 返回保存路径；用户取消则返回 null。
+  Future<String?> exportToUserLocation(String json, {String? suggestedName}) async {
+    final stamp = DateTime.now()
+        .toIso8601String()
+        .replaceAll(':', '')
+        .replaceAll('.', '')
+        .substring(0, 15);
+    final name = suggestedName ?? '字有成语_学习备份_$stamp.$kBackupExtension';
+    final path = await FilePicker.saveFile(
+      dialogTitle: '保存学习数据备份',
+      fileName: name,
+      type: FileType.any,
+      allowedExtensions: [kBackupExtension],
+      bytes: Uint8List.fromList(utf8.encode(json)),
+    );
+    return path;
   }
 
-  /// 导出数据库副本并返回文件
-  Future<File> exportDb(String dbPath) async {
+  /// 让用户选择一个备份文件，返回其路径
+  Future<String?> pickBackupFile() async {
+    final res = await FilePicker.pickFiles(
+      dialogTitle: '选择备份文件',
+      type: FileType.custom,
+      allowedExtensions: [kBackupExtension],
+    );
+    if (res == null || res.files.isEmpty) return null;
+    return res.files.first.path;
+  }
+
+  /// 通过系统分享发送备份内容。
+  ///
+  /// 分享出去的文件落在用户选择的应用里（微信收藏、网盘、邮件…），
+  /// 这些位置不在 App 私有目录内，重装后依然存在。
+  Future<void> shareJson(String json) async {
     final dir = await backupDir();
     final stamp = DateTime.now()
         .toIso8601String()
         .replaceAll(':', '')
         .replaceAll('.', '')
         .substring(0, 15);
-    final target = File('${dir.path}/学习备份_$stamp.zybak');
-    await File(dbPath).copy(target.path);
-    return target;
-  }
-
-  /// 通过系统分享发送备份文件
-  Future<void> share(File file) async {
+    final target = File('${dir.path}/字有成语_学习备份_$stamp.$kBackupExtension');
+    await target.writeAsString(json, flush: true);
     await Share.shareXFiles(
-      [XFile(file.path)],
+      [XFile(target.path)],
       subject: '字有成语 · 学习数据备份',
     );
   }

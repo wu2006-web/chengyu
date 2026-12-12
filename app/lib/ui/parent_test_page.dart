@@ -60,6 +60,9 @@ class _ParentTestPageState extends State<ParentTestPage> {
   Map<int, int> levelTotal = {};
   List<Idiom> wrongIdioms = [];
 
+  /// 因处于冷却期（近期刚考过）而跳过的条目数
+  int cooldownSkipped = 0;
+
   @override
   void initState() {
     super.initState();
@@ -81,9 +84,11 @@ class _ParentTestPageState extends State<ParentTestPage> {
     final s = context.read<AppState>();
     final pool = await s.repo.allIdioms();
     final list = <_TestItem>[];
+    var cooldownSkipped = 0;
     for (final level in [1, 2, 3, 4]) {
-      final picked = await s.repo.sampleLearnedByLevel(level, perLevel);
-      for (final idiom in picked) {
+      final pick = await s.repo.pickForParentTest(level, perLevel);
+      cooldownSkipped += pick.cooldownSkipped;
+      for (final idiom in pick.idioms) {
         list.add(_TestItem(idiom, _buildQuestion(idiom, level, pool), level));
       }
     }
@@ -106,6 +111,7 @@ class _ParentTestPageState extends State<ParentTestPage> {
       levelTotal = {};
       wrongIdioms = [];
       startedAt = DateTime.now();
+      this.cooldownSkipped = cooldownSkipped;
     });
   }
 
@@ -160,6 +166,14 @@ class _ParentTestPageState extends State<ParentTestPage> {
                 'L1 认读（看义选词）｜L2 填空｜L3 默写与排序｜L4 综合\n'
                 '答错的成语会自动进入错题本，并缩短复习间隔。\n'
                 '本测试不计入每日打卡任务。',
+                style: TextStyle(fontSize: 13, height: 1.7, color: AppColors.inkSoft),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                '出题规则：\n'
+                '· 优先考最近学会的成语，趁热打铁；\n'
+                '· 已经掌握得好的，会减少再考次数；\n'
+                '· 7 天内刚考过的，本轮不再出现。',
                 style: TextStyle(fontSize: 13, height: 1.7, color: AppColors.inkSoft),
               ),
               const SizedBox(height: 14),
@@ -434,6 +448,8 @@ class _ParentTestPageState extends State<ParentTestPage> {
     // 反哺记忆曲线：答错则缩短间隔（进入错题本），答对则正常推进
     await s.repo.grade(item.idiom.id, ItemKind.idiom,
         correct ? Quality.good : Quality.again, DateTime.now());
+    // 记录本次考查：用于冷却期与「学会的少考」的抽题策略
+    await s.repo.recordParentTest(item.idiom.id, item.level, correct);
   }
 
   void _next() {

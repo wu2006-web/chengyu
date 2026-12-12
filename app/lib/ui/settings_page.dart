@@ -1,12 +1,11 @@
 /// 设置：字号、配色、拼音、提醒、语音包、备份。
 library;
 
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../data/backup.dart';
 import '../services/notify.dart';
 import '../services/services.dart';
 import '../state/app_state.dart';
@@ -23,7 +22,6 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   Set<String> packs = {};
   int packSize = 0;
-  List<File> backups = [];
 
   @override
   void initState() {
@@ -34,12 +32,10 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _load() async {
     final p = await SpeechService.instance.scanPacks();
     final size = await SpeechService.instance.packSize();
-    final b = await BackupService.instance.listBackups();
     if (!mounted) return;
     setState(() {
       packs = p;
       packSize = size;
-      backups = b;
     });
   }
 
@@ -250,35 +246,113 @@ class _SettingsPageState extends State<SettingsPage> {
           const Text('数据备份',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
-          const Text('备份包含学习记录、打卡连续天数与设置。换手机时导入即可继续。',
+          const Text('备份包含学习记录、打卡连续天数与设置。\n'
+              '卸载重装前先导出到「文件」或网盘，重装后再导入即可继续。',
               style:
                   TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft)),
-          const SizedBox(height: 10),
-          FilledButton.icon(
-            icon: const Icon(Icons.ios_share),
-            label: const Text('导出备份并分享'),
-            onPressed: () async {
-              final dbPath =
-                  await context.read<AppState>().repo.appDb.filePath();
-              final f = await BackupService.instance.exportDb(dbPath);
-              await BackupService.instance.share(f);
-              _load();
-            },
-          ),
-          if (backups.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            for (final b in backups.take(5))
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                title: Text(b.path.split(RegExp(r'[/\\]')).last,
-                    style: const TextStyle(fontSize: 13)),
-                trailing: Text('${(b.lengthSync() / 1024).toStringAsFixed(0)} KB',
-                    style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                icon: const Icon(Icons.save_alt),
+                label: const Text('导出备份'),
+                onPressed: () => _exportBackup(),
               ),
-          ],
+              OutlinedButton.icon(
+                icon: const Icon(Icons.ios_share),
+                label: const Text('导出并分享'),
+                onPressed: () => _exportAndShare(),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.restore),
+                label: const Text('从备份恢复'),
+                onPressed: () => _restoreBackup(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text('备份文件请存到「文件」或网盘等 App 外部的位置，'
+              '这样卸载重装后备份文件才会保留下来。',
+              style:
+                  TextStyle(fontSize: 12, height: 1.5, color: AppColors.inkSoft)),
         ],
       ),
     );
+  }
+
+  /// 导出学习数据到用户指定的位置（应用私有目录之外，重装后仍在）
+  Future<void> _exportBackup() async {
+    final state = context.read<AppState>();
+    try {
+      final json = await LearningBackup.instance.exportJson(state.repo.appDb.db);
+      final path = await BackupService.instance.exportToUserLocation(json);
+      if (path == null || !mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('备份已保存，可在重装后用「从备份恢复」导入')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导出失败：$e')));
+    }
+  }
+
+  /// 导出并通过系统分享发送（可发到微信收藏、网盘、邮件）
+  Future<void> _exportAndShare() async {
+    final state = context.read<AppState>();
+    try {
+      final json = await LearningBackup.instance.exportJson(state.repo.appDb.db);
+      await BackupService.instance.shareJson(json);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导出失败：$e')));
+    }
+  }
+
+  /// 从备份文件恢复学习数据
+  Future<void> _restoreBackup() async {
+    final state = context.read<AppState>();
+    try {
+      final path = await BackupService.instance.pickBackupFile();
+      if (path == null || !mounted) return;
+
+      // 恢复会覆盖当前学习数据，先让家长确认
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('确认恢复'),
+          content: const Text('恢复会用备份里的学习数据替换当前的学习记录、'
+              '打卡和错题本，且无法撤销。\n\n确定继续吗？'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('确定恢复'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+
+      final report = await LearningBackup.instance
+          .restoreFromFile(state.repo.appDb.db, path);
+      if (!mounted) return;
+
+      // 恢复会重建档案，profile_id 可能变化，必须完整重载
+      await state.reloadAll();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('恢复完成：$report')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('恢复失败：$e')));
+    }
   }
 }

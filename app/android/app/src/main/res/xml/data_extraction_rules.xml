@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+（API 31+）的数据提取规则。
+
+  作用：让系统自动备份（云备份 / 换机迁移）把学习数据带走，
+  这样换手机或重装时有机会恢复进度。
+
+  说明：
+  - databases/ 是学习数据所在处（ziyou.db），必须包含；
+  - shared_prefs/ 是偏好设置；
+  - files/ 里的 backups/ 是本机备份，同样包含；
+  - cache/ 与 no_backup/ 一律排除（临时数据，备份没有意义）。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="." />
+        <exclude domain="cache" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="." />
+        <exclude domain="cache" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>

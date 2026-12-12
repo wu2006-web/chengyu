@@ -68,8 +68,7 @@ class _QuizPageState extends State<QuizPage> {
         final p = await repo.findPoem(id);
         if (p != null) poemTargets.add(p);
       }
-    } else {
-      // 练习场：优先挑已学过的（巩固），不足再补新词
+    } else {      // 练习场：优先挑已学过的（巩固），不足再补新词
       final learned = await repo.allIdioms();
       learned.shuffle(_rng);
       targets = learned.take(10).toList();
@@ -84,10 +83,11 @@ class _QuizPageState extends State<QuizPage> {
       ));
     }
     for (final p in poemTargets) {
-      questions.add(QuizBuilder.buildPoem(
-        type: QuestionType.poemFill,
+      // 一首诗出成一组题（至少 5 道），练完一首才算练透
+      questions.addAll(QuizBuilder.buildPoemSet(
         poem: p,
         pool: allPoems,
+        minCount: 5,
         random: _rng,
       ));
     }
@@ -350,12 +350,29 @@ class _QuizPageState extends State<QuizPage> {
       await s.repo.unlockCollection(target.id, ItemKind.idiom, target.level, st);
       if (!before.isNew) await s.recordReviewed(1);
     }
+    // 古诗：一组题（5 道）全部答完后**只结算一次**，
+    // 否则每答一题就推进一次复习进度、重复计数，
+    // 掌握度会被虚增好几倍。
     if (poemTargets.isNotEmpty) {
-      final p = poemTargets.first;
-      final before = await s.repo.stateOf(p.id, ItemKind.poem);
-      final st = await s.repo.grade(p.id, ItemKind.poem, quality, DateTime.now());
-      await s.repo.unlockCollection(p.id, ItemKind.poem, p.level, st);
-      if (!before.isNew) await s.recordReviewed(1);
+      final isLast = index + 1 >= questions.length;
+      if (isLast) {
+        final p = poemTargets.first;
+        // 用整组正确率折算质量分
+        final rate = questions.isEmpty ? 0 : correct / questions.length;
+        final finalQuality = rate >= 0.8
+            ? Quality.good
+            : (rate >= 0.5 ? Quality.hard : Quality.again);
+        final before = await s.repo.stateOf(p.id, ItemKind.poem);
+        final st = await s.repo
+            .grade(p.id, ItemKind.poem, finalQuality, DateTime.now());
+        await s.repo.unlockCollection(p.id, ItemKind.poem, p.level, st);
+        // 首次学完这首诗 → 计入「学新」；已在复习中 → 计入「复习」
+        if (before.isNew) {
+          await s.recordNewLearned(1);
+        } else {
+          await s.recordReviewed(1);
+        }
+      }
     }
   }
 

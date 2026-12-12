@@ -106,8 +106,10 @@ void main() {
       final repo = Repository(db);
       final profiles = await repo.profiles();
       expect(profiles, isNotEmpty, reason: '升级后必须有可用档案');
+      // 升级不得清空学习数据：v1 库里写入的连续打卡 5 天必须保留。
+      // （历史缺陷：onUpgrade 曾 DROP 学习表，升级即清空进度。）
       final streak = await repo.reconcileStreak(DateTime.now());
-      expect(streak.current, 0);
+      expect(streak.current, 5, reason: '升级后连续打卡天数必须保留');
       final task = await repo.ensureToday(DateTime.now());
       expect(task.date, isNotEmpty);
       await db.db.close();

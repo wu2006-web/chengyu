@@ -164,6 +164,19 @@ class _PoemPageState extends State<PoemPage> {
             ),
           ],
           const SizedBox(height: 12),
+          if (state != null && state!.isNew)
+            FilledButton.icon(
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text('我学完了这首诗'),
+              onPressed: _finish,
+            ),
+          if (state != null && !state!.isNew)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text('再学一遍'),
+              onPressed: _finish,
+            ),
+          const SizedBox(height: 10),
           FilledButton.icon(
             icon: const Icon(Icons.bolt),
             label: const Text('练一练这首诗'),
@@ -188,6 +201,33 @@ class _PoemPageState extends State<PoemPage> {
 
   /// 队列中的下一条（按今日待学顺序）
   int? get _nextId => nextInQueue(widget.queue, widget.poemId);
+
+  /// 学完这首诗：写入学习记录、计入今日进度
+  Future<void> _finish() async {
+    final s = context.read<AppState>();
+    final p = poem;
+    if (p == null) return;
+    await s.learnPoem(p, quality: Quality.good);
+    final st = await s.repo.stateOf(p.id, ItemKind.poem);
+    if (!mounted) return;
+    setState(() {
+      state = st;
+    });
+    // 学完自动进入下一首，保持连贯的学习流
+    final next = _nextId;
+    if (!mounted) return;
+    if (next != null) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => PoemPage(poemId: next, queue: widget.queue),
+        ),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('这首诗学完啦，已计入今日进度')),
+    );
+  }
 
   /// 直接进入下一首
   void _goNext() {

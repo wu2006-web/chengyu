@@ -56,6 +56,9 @@ import 'batch46.dart';
 import 'batch47.dart';
 import 'batch48.dart';
 import 'batch49.dart';
+import 'batch50.dart';
+import 'batch51.dart';
+import 'batch52.dart';
 import 'idioms_l1a.dart';
 import 'idioms_l1b.dart';
 import 'idioms_l1c.dart';
@@ -172,6 +175,9 @@ List<Map<String, Object?>> loadSeedIdioms() {
     seedIdioms_batch47Rows,
     seedIdioms_batch48Rows,
     seedIdioms_batch49Rows,
+    seedIdioms_batch50Rows,
+    seedIdioms_batch51Rows,
+    seedIdioms_batch52Rows,
   ]) {
     for (final line in row.split('\n')) {
       final t = line.trim();

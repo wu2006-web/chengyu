@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/srs.dart';
 import '../data/models.dart';
 import '../state/app_state.dart';
 import 'idiom_card_page.dart';
@@ -24,6 +25,10 @@ class _LearnPageState extends State<LearnPage> with SingleTickerProviderStateMix
   List<Poem> poems = [];
   bool loading = true;
 
+  /// 当前主学级别；比它更高级的条目就是「挑战题」
+  int? idiomFrontier;
+  int? poemFrontier;
+
   @override
   void initState() {
     super.initState();
@@ -33,12 +38,18 @@ class _LearnPageState extends State<LearnPage> with SingleTickerProviderStateMix
   Future<void> _load() async {
     final s = context.read<AppState>();
     final target = s.dailyNewTarget;
-    final list = await s.repo.newIdioms(target + 6);
-    final p = await s.repo.newPoems(4);
+    // 主粮取当前级别，另配一部分更高级别的挑战题，避免每天都是同一级
+    final list = await s.repo.newIdiomsMixed(target + 6,
+        challengeRatio: s.challengeRatio);
+    final p = await s.repo.newPoemsMixed(4, challengeRatio: s.challengeRatio);
+    final iFrontier = await s.repo.frontierLevel();
+    final pFrontier = await s.repo.frontierLevel(kind: ItemKind.poem);
     if (!mounted) return;
     setState(() {
       idioms = list;
       poems = p;
+      idiomFrontier = iFrontier;
+      poemFrontier = pFrontier;
       loading = false;
     });
   }
@@ -58,8 +69,16 @@ class _LearnPageState extends State<LearnPage> with SingleTickerProviderStateMix
           : TabBarView(
               controller: _tab,
               children: [
-                _IdiomList(idioms: idioms, onChanged: _load),
-                _PoemList(poems: poems, onChanged: _load),
+                _IdiomList(
+                  idioms: idioms,
+                  frontier: idiomFrontier,
+                  onChanged: _load,
+                ),
+                _PoemList(
+                  poems: poems,
+                  frontier: poemFrontier,
+                  onChanged: _load,
+                ),
               ],
             ),
     );
@@ -67,10 +86,17 @@ class _LearnPageState extends State<LearnPage> with SingleTickerProviderStateMix
 }
 
 class _IdiomList extends StatelessWidget {
-  const _IdiomList({required this.idioms, required this.onChanged});
+  const _IdiomList({
+    required this.idioms,
+    required this.onChanged,
+    this.frontier,
+  });
 
   final List<Idiom> idioms;
   final Future<void> Function() onChanged;
+
+  /// 当前主学级别；比它更高级的条目标记为「挑战」
+  final int? frontier;
 
   @override
   Widget build(BuildContext context) {
@@ -114,6 +140,7 @@ class _IdiomList extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 10),
               child: _IdiomTile(
                 idiom: i,
+                challenge: frontier != null && i.level > frontier!,
                 onChanged: onChanged,
                 queue: idioms.map((e) => e.id).toList(),
               ),
@@ -128,6 +155,7 @@ class _IdiomTile extends StatelessWidget {
     required this.idiom,
     required this.onChanged,
     this.queue,
+    this.challenge = false,
   });
 
   final Idiom idiom;
@@ -135,6 +163,9 @@ class _IdiomTile extends StatelessWidget {
 
   /// 今日待学队列，用于卡片页的「下一条」
   final List<int>? queue;
+
+  /// 是否为更高级别的挑战题
+  final bool challenge;
 
   @override
   Widget build(BuildContext context) {
@@ -155,10 +186,17 @@ class _IdiomTile extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(idiom.text,
-                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    Flexible(
+                      child: Text(idiom.text,
+                          style: const TextStyle(
+                              fontSize: 19, fontWeight: FontWeight.w800)),
+                    ),
                     const SizedBox(width: 8),
                     SmallTag(idiom.levelName),
+                    if (challenge) ...[
+                      const SizedBox(width: 6),
+                      const SmallTag('挑战', color: AppColors.amber),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -177,10 +215,17 @@ class _IdiomTile extends StatelessWidget {
 }
 
 class _PoemList extends StatelessWidget {
-  const _PoemList({required this.poems, required this.onChanged});
+  const _PoemList({
+    required this.poems,
+    required this.onChanged,
+    this.frontier,
+  });
 
   final List<Poem> poems;
   final Future<void> Function() onChanged;
+
+  /// 当前主学级别；比它更高级的诗标记为「挑战」
+  final int? frontier;
 
   @override
   Widget build(BuildContext context) {
@@ -207,8 +252,21 @@ class _PoemList extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(p.title,
-                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(p.title,
+                                style: const TextStyle(
+                                    fontSize: 17, fontWeight: FontWeight.w800)),
+                          ),
+                          const SizedBox(width: 8),
+                          SmallTag(p.levelName),
+                          if (frontier != null && p.level > frontier!) ...[
+                            const SizedBox(width: 6),
+                            const SmallTag('挑战', color: AppColors.amber),
+                          ],
+                        ],
+                      ),
                       const SizedBox(height: 2),
                       Text('〔${p.dynasty}〕${p.author}',
                           style: const TextStyle(fontSize: 12, color: AppColors.inkSoft)),

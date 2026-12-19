@@ -51,6 +51,12 @@ class AppState extends ChangeNotifier {
   /// 及格线
   int passLine = 80;
 
+  /// 每日新学里「挑战题」（更高级别内容）的占比，0 表示不混入。
+  ///
+  /// 用来解决「每天学的都是同一个级别」：默认 20% 的新学内容
+  /// 从更高级别里抽，让孩子提前接触 L3/L4。
+  double challengeRatio = 0.2;
+
   /// 家长中心口令（本地保存，可自行修改）
   String parentPin = '1234';
 
@@ -120,6 +126,7 @@ class AppState extends ChangeNotifier {
     dailyNewTarget = await repo.getIntSetting('daily_new_target', 15);
     reminderOn = await repo.getBoolSetting('reminder_on', false);
     passLine = await repo.getIntSetting('test_pass_line', 80);
+    challengeRatio = (await repo.getIntSetting('challenge_ratio', 20)) / 100;
     parentPin = await repo.getSetting('parent_pin') ?? '1234';
 
     // 恢复上次登录的档案
@@ -250,6 +257,13 @@ class AppState extends ChangeNotifier {
   Future<void> setPassLine(int v) async {
     passLine = v;
     await repo.setSetting('test_pass_line', '');
+    notifyListeners();
+  }
+
+  /// 设置每日新学里的挑战题占比（0 ~ 1）
+  Future<void> setChallengeRatio(double v) async {
+    challengeRatio = v.clamp(0, 1);
+    await repo.setSetting('challenge_ratio', '${(challengeRatio * 100).round()}');
     notifyListeners();
   }
 

@@ -26,10 +26,13 @@ import 'widgets.dart';
 
 /// 一道测试题
 class _TestItem {
-  _TestItem(this.idiom, this.question, this.level);
+  _TestItem(this.idiom, this.question, this.level, {this.challenge = false});
   final Idiom idiom;
   final Question question;
   final int level;
+
+  /// 是否为「超前挑战题」（孩子还没学过这条）
+  final bool challenge;
 }
 
 /// 家长测试页
@@ -47,6 +50,15 @@ class _ParentTestPageState extends State<ParentTestPage> {
   Map<int, int> available = {};
   bool loading = true;
 
+  /// 是否加入「超前挑战题」（从还没学过的更高级别里抽）
+  bool withChallenge = true;
+
+  /// 每个挑战级别抽几题
+  int challengePerLevel = 3;
+
+  /// 可用作挑战题的级别（高于当前主学级别）
+  List<int> challengeLevels = const [];
+
   List<_TestItem> items = [];
   int index = 0;
   int? picked;
@@ -60,6 +72,10 @@ class _ParentTestPageState extends State<ParentTestPage> {
   Map<int, int> levelTotal = {};
   List<Idiom> wrongIdioms = [];
 
+  /// 挑战题的对错（与「已学条目」分开统计）
+  int challengeCorrect = 0;
+  int challengeTotal = 0;
+
   /// 因处于冷却期（近期刚考过）而跳过的条目数
   int cooldownSkipped = 0;
 
@@ -72,9 +88,11 @@ class _ParentTestPageState extends State<ParentTestPage> {
   Future<void> _load() async {
     final s = context.read<AppState>();
     final map = await s.repo.learnedIdiomsByLevel();
+    final levels = await s.repo.challengeLevels();
     if (!mounted) return;
     setState(() {
       available = {for (final e in map.entries) e.key: e.value.length};
+      challengeLevels = levels;
       loading = false;
     });
   }
@@ -90,6 +108,20 @@ class _ParentTestPageState extends State<ParentTestPage> {
       cooldownSkipped += pick.cooldownSkipped;
       for (final idiom in pick.idioms) {
         list.add(_TestItem(idiom, _buildQuestion(idiom, level, pool), level));
+      }
+    }
+    // 超前挑战题：来自还没学过的更高级别，用于检验真实水平
+    if (withChallenge) {
+      for (final level in challengeLevels) {
+        final picked = await s.repo.pickChallengeForParentTest(level, challengePerLevel);
+        for (final idiom in picked) {
+          list.add(_TestItem(
+            idiom,
+            _buildChallengeQuestion(idiom, level, pool),
+            level,
+            challenge: true,
+          ));
+        }
       }
     }
     if (!mounted) return;
@@ -110,6 +142,8 @@ class _ParentTestPageState extends State<ParentTestPage> {
       levelCorrect = {};
       levelTotal = {};
       wrongIdioms = [];
+      challengeCorrect = 0;
+      challengeTotal = 0;
       startedAt = DateTime.now();
       this.cooldownSkipped = cooldownSkipped;
     });
@@ -122,6 +156,18 @@ class _ParentTestPageState extends State<ParentTestPage> {
       2 => [QuestionType.missingChar, QuestionType.meaningToWord],
       3 => [QuestionType.dictation, QuestionType.arrange],
       _ => [QuestionType.dictation, QuestionType.missingChar, QuestionType.arrange],
+    };
+    final type = types[index % types.length];
+    return QuizBuilder.buildIdiom(type: type, idiom: idiom, pool: pool);
+  }
+
+  /// 挑战题题型：孩子没学过这条，只能考「认读」，不能要求默写
+  Question _buildChallengeQuestion(Idiom idiom, int level, List<Idiom> pool) {
+    final types = switch (level) {
+      1 => [QuestionType.meaningToWord, QuestionType.pinyinToWord],
+      2 => [QuestionType.meaningToWord, QuestionType.missingChar],
+      3 => [QuestionType.meaningToWord, QuestionType.missingChar, QuestionType.pinyinToWord],
+      _ => [QuestionType.meaningToWord, QuestionType.missingChar],
     };
     final type = types[index % types.length];
     return QuizBuilder.buildIdiom(type: type, idiom: idiom, pool: pool);
@@ -151,6 +197,7 @@ class _ParentTestPageState extends State<ParentTestPage> {
 
   Widget _setupView() {
     final total = available.values.fold<int>(0, (a, b) => a + b);
+    final canChallenge = challengeLevels.isNotEmpty;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -162,7 +209,7 @@ class _ParentTestPageState extends State<ParentTestPage> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
               const Text(
-                '题目只从「已经学过的成语」里抽取，按 L1→L4 难度递进出题：\n'
+                '已学内容按 L1→L4 难度递进出题：\n'
                 'L1 认读（看义选词）｜L2 填空｜L3 默写与排序｜L4 综合\n'
                 '答错的成语会自动进入错题本，并缩短复习间隔。\n'
                 '本测试不计入每日打卡任务。',
@@ -234,13 +281,76 @@ class _ParentTestPageState extends State<ParentTestPage> {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        _challengeCard(),
         const SizedBox(height: 16),
         FilledButton.icon(
           icon: const Icon(Icons.play_arrow),
           label: const Text('开始测试'),
-          onPressed: total == 0 ? null : _start,
+          onPressed: (total > 0 || (withChallenge && canChallenge))
+              ? _start
+              : null,
         ),
       ],
+    );
+  }
+
+  /// 超前挑战题设置
+  Widget _challengeCard() {
+    final canChallenge = challengeLevels.isNotEmpty;
+    final challengeTotal =
+        challengeLevels.length * challengePerLevel;
+    return SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('超前挑战题',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            canChallenge
+                ? '再从孩子「还没学过」的更高级别里抽几题，检验真实水平。\n'
+                    '挑战题只认读不默写，也不计入「已学」，不影响复习计划。'
+                : '孩子已经把所有级别都学完了，暂时没有可挑战的更高级别。',
+            style: const TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
+          ),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: withChallenge && canChallenge,
+            onChanged: canChallenge ? (v) => setState(() => withChallenge = v) : null,
+            title: const Text('加入超前挑战题', style: TextStyle(fontSize: 14)),
+            subtitle: Text(
+              canChallenge
+                  ? '挑战级别：${challengeLevels.map(_levelName).join('、')}'
+                  : '暂无可挑战的级别',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+          if (withChallenge && canChallenge) ...[
+            const SizedBox(height: 4),
+            const Text('每个挑战级别抽几题',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              children: [2, 3, 5]
+                  .map((n) => ChoiceChip(
+                        label: Text('$n 题'),
+                        selected: challengePerLevel == n,
+                        onSelected: (_) => setState(() => challengePerLevel = n),
+                      ))
+                  .toList(),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '预计再加 $challengeTotal 题挑战题',
+              style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            ),
+          ],
+        ],
+      ),
     );
   }
   // ---------------- 答题阶段 ----------------
@@ -260,6 +370,10 @@ class _ParentTestPageState extends State<ParentTestPage> {
                   SmallTag(_levelName(item.level), color: AppColors.teal),
                   const SizedBox(width: 6),
                   SmallTag(q.type.label),
+                  if (item.challenge) ...[
+                    const SizedBox(width: 6),
+                    const SmallTag('超前挑战', color: AppColors.amber),
+                  ],
                   const Spacer(),
                   Text('${index + 1}/${items.length}',
                       style: const TextStyle(fontSize: 12, color: AppColors.inkSoft)),
@@ -439,6 +553,21 @@ class _ParentTestPageState extends State<ParentTestPage> {
   Future<void> _record(Question q, bool correct) async {
     final s = context.read<AppState>();
     final item = items[index];
+
+    // 挑战题：孩子还没学过这条，不写复习计划，避免污染「已学」统计
+    if (item.challenge) {
+      challengeTotal++;
+      if (correct) {
+        challengeCorrect++;
+        await s.repo.resolveWrong(item.idiom.id, ItemKind.idiom);
+      } else {
+        wrongIdioms.add(item.idiom);
+        await s.repo.markWrong(item.idiom.id, ItemKind.idiom, DateTime.now());
+      }
+      await s.repo.recordParentTest(item.idiom.id, item.level, correct);
+      return;
+    }
+
     levelTotal[item.level] = (levelTotal[item.level] ?? 0) + 1;
     if (correct) {
       levelCorrect[item.level] = (levelCorrect[item.level] ?? 0) + 1;
@@ -470,7 +599,9 @@ class _ParentTestPageState extends State<ParentTestPage> {
   Widget _resultView() {
     final total = levelTotal.values.fold<int>(0, (a, b) => a + b);
     final correct = levelCorrect.values.fold<int>(0, (a, b) => a + b);
-    final rate = total == 0 ? 0 : (correct * 100 / total).round();
+    final allTotal = total + challengeTotal;
+    final allCorrect = correct + challengeCorrect;
+    final rate = allTotal == 0 ? 0 : (allCorrect * 100 / allTotal).round();
     final seconds = DateTime.now().difference(startedAt).inSeconds;
     final weakest = _weakestLevel();
     return ListView(
@@ -494,7 +625,7 @@ class _ParentTestPageState extends State<ParentTestPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
                     StatTile(label: '总正确率', value: '$rate%'),
-                    StatTile(label: '答对', value: '$correct/$total'),
+                    StatTile(label: '答对', value: '$allCorrect/$allTotal'),
                     StatTile(label: '错题', value: '${wrongIdioms.length}'),
                   ],
                 ),
@@ -536,9 +667,38 @@ class _ParentTestPageState extends State<ParentTestPage> {
                       ],
                     ),
                   ),
+                if (challengeTotal > 0) ...[
+                  const SizedBox(height: 10),
+                  const Text('超前挑战题（还没学过的更高级别）',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: challengeCorrect / challengeTotal,
+                            minHeight: 10,
+                            backgroundColor: AppColors.paperDark,
+                            color: challengeCorrect / challengeTotal >= 0.6
+                                ? AppColors.amber
+                                : AppColors.cinnabar,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 74,
+                        child: Text('$challengeCorrect/$challengeTotal',
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                  ),
+                ],
                 if (weakest != null) ...[
                   const SizedBox(height: 6),
-                  Text(_conclusion(weakest, rate),
+                  Text(_conclusion(weakest, total == 0 ? 0 : correct * 100 ~/ total),
                       style: const TextStyle(fontSize: 13, height: 1.7)),
                 ],
               ],
@@ -635,6 +795,11 @@ class _ParentTestPageState extends State<ParentTestPage> {
     if (_levelRate(weakest) < 0.6) {
       buf.write('\n${_levelName(weakest)}是当前最薄弱的一环，'
           '可以在「错题本」里集中练这一级。');
+    }
+    if (challengeTotal > 0) {
+      final cr = challengeCorrect * 100 ~/ challengeTotal;
+      buf.write('\n超前挑战题答对 $challengeCorrect/$challengeTotal（$cr%）：'
+          '${cr >= 60 ? '更高级别的内容也接得住，可以适当提高挑战比例。' : '更高级别还需要慢慢积累，建议保持当前难度配比。'}');
     }
     return buf.toString();
   }

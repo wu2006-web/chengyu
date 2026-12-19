@@ -117,6 +117,8 @@ class _ParentPageState extends State<ParentPage> {
                 const SizedBox(height: 12),
                 _adviceCard(),
                 const SizedBox(height: 12),
+                _difficultyCard(),
+                const SizedBox(height: 12),
                 _targetCard(),
               ],
             ),
@@ -184,7 +186,8 @@ class _ParentPageState extends State<ParentPage> {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           const Text('从孩子已经学过的成语里，按 L1-L4 四个级别随机抽题，'
-              '测试掌握程度，答错的会自动进错题本。',
+              '测试掌握程度，答错的会自动进错题本。\n'
+              '还可以加入「超前挑战题」，从还没学过的 L3/L4 里抽题，检验真实水平。',
               style: TextStyle(fontSize: 13, color: AppColors.inkSoft, height: 1.6)),
           const SizedBox(height: 10),
           FilledButton.icon(
@@ -344,6 +347,49 @@ class _ParentPageState extends State<ParentPage> {
                     ? Icons.check_circle
                     : Icons.radio_button_unchecked,
                 color: s.dailyNewTarget == n
+                    ? AppColors.teal
+                    : AppColors.inkSoft,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 难度配比：每天新学的内容里掺多少更高级别的挑战题
+  Widget _difficultyCard() {
+    final s = context.watch<AppState>();
+    const options = [0.0, 0.2, 0.4];
+    const labels = ['不混入', '20%', '40%'];
+    return SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('难度配比',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(
+            '每天新学 ${s.dailyNewTarget} 条时，其中掺入多少更高级别（L3/L4）的挑战题。\n'
+            '掺入后每天的难度不再单一，孩子也能提前接触拓展内容。',
+            style: const TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
+          ),
+          const SizedBox(height: 6),
+          for (var i = 0; i < options.length; i++)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              onTap: () => s.setChallengeRatio(options[i]),
+              title: Text(
+                labels[i] == '不混入'
+                    ? '不混入（只学当前级别）'
+                    : '混入 ${labels[i]}（约 ${(s.dailyNewTarget * options[i]).round()} 条挑战题）',
+                style: const TextStyle(fontSize: 14),
+              ),
+              trailing: Icon(
+                (s.challengeRatio - options[i]).abs() < 0.001
+                    ? Icons.check_circle
+                    : Icons.radio_button_unchecked,
+                color: (s.challengeRatio - options[i]).abs() < 0.001
                     ? AppColors.teal
                     : AppColors.inkSoft,
               ),

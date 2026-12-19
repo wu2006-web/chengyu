@@ -236,6 +236,10 @@ class Repository {
     return rows.map(Poem.fromMap).toList();
   }
 
+  /// 按 level 升序取未学成语（**不混入更高级别**）。
+  ///
+  /// App 的每日新学用的是 [newIdiomsMixed]；这里保留纯按级别取词的口径，
+  /// 供按单一难度筛选的场景使用。
   Future<List<Idiom>> newIdioms(int count, {int? maxLevel}) async {
     final rows = await _d.rawQuery(
       'SELECT i.* FROM idiom i LEFT JOIN review_state r ON r.item_id = i.id AND r.kind = ? AND r.profile_id = ? '
@@ -248,6 +252,9 @@ class Repository {
     return rows.map(Idiom.fromMap).toList();
   }
 
+  /// 按 level 升序取未学古诗（**不混入更高级别**）。
+  ///
+  /// App 的每日新学用的是 [newPoemsMixed]。
   Future<List<Poem>> newPoems(int count) async {
     final rows = await _d.rawQuery(
       'SELECT p.* FROM poem p LEFT JOIN review_state r ON r.item_id = p.id AND r.kind = ? AND r.profile_id = ? '
@@ -256,6 +263,160 @@ class Repository {
     );
     return rows.map(Poem.fromMap).toList();
   }
+
+  // ================= 难度混合抽题 =================
+
+  /// 当前主学级别（前沿级别）：还有未学条目的最低难度级别。
+  ///
+  /// 只有当前级别学完，前沿级别才会往上走；全部学完时返回 null。
+  /// 「成语」与「古诗」各自独立计算。
+  Future<int?> frontierLevel({String kind = ItemKind.idiom}) async {
+    final table = kind == ItemKind.poem ? 'poem' : 'idiom';
+    final rows = await _d.rawQuery(
+      'SELECT MIN(t.level) AS lv FROM $table t '
+      'LEFT JOIN review_state r ON r.item_id = t.id AND r.kind = ? AND r.profile_id = ? '
+      'WHERE r.item_id IS NULL',
+      [kind, profileId],
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['lv'] as int?;
+  }
+
+  /// 难度混合的新学抽题：主粮取前沿级别，挑战题从更高级别里轮转取。
+  ///
+  /// 解决「每天学的都是同一个级别」的问题：
+  /// - 主粮（[count] - 挑战数）来自 [frontierLevel]，保证基础扎实；
+  /// - 挑战题在高于前沿的各级别之间轮转（L2→L3→L4→L2…），
+  ///   让 L3/L4 的内容也能提前露面；
+  /// - [challengeRatio] 为 0 时退化成只学当前级别。
+  Future<List<Idiom>> newIdiomsMixed(
+    int count, {
+    double challengeRatio = 0.2,
+  }) async {
+    final out = await _newMixed<Idiom>(
+      count: count,
+      challengeRatio: challengeRatio,
+      kind: ItemKind.idiom,
+      atLevel: _newIdiomsAtLevel,
+    );
+    return out;
+  }
+
+  /// 古诗的难度混合抽题，规则与 [newIdiomsMixed] 一致。
+  Future<List<Poem>> newPoemsMixed(
+    int count, {
+    double challengeRatio = 0.2,
+  }) async {
+    final out = await _newMixed<Poem>(
+      count: count,
+      challengeRatio: challengeRatio,
+      kind: ItemKind.poem,
+      atLevel: _newPoemsAtLevel,
+    );
+    return out;
+  }
+
+  /// 难度混合抽题的公共实现。
+  ///
+  /// 顺序：主粮 → 挑战题 →（题量仍不足时）继续补主粮。
+  Future<List<T>> _newMixed<T extends Object>({
+    required int count,
+    required double challengeRatio,
+    required String kind,
+    required Future<List<T>> Function(int level, int limit) atLevel,
+  }) async {
+    if (count <= 0) return [];
+    final frontier = await frontierLevel(kind: kind);
+    if (frontier == null) return [];
+
+    final challengeCount = (count * challengeRatio).round().clamp(0, count);
+    final mainCount = count - challengeCount;
+
+    // 主粮池：前沿级别未学的条目
+    final mainPool = await atLevel(frontier, count);
+    // 挑战池：更高级别未学的条目，按级别轮转
+    final challengePool = await _newAboveLevel<T>(
+      frontier: frontier,
+      limit: challengeCount + (count - mainPool.length).clamp(0, count),
+      atLevel: atLevel,
+    );
+
+    final out = <T>[];
+    final seen = <int>{};
+    void take(List<T> src, int maxTotal) {
+      for (final item in src) {
+        if (out.length >= maxTotal) break;
+        if (seen.add(_itemId(item))) out.add(item);
+      }
+    }
+
+    take(mainPool, mainCount);
+    take(challengePool, count);
+    take(mainPool, count);
+    return out;
+  }
+
+  /// 从高于 [frontier] 的各级别轮转取未学条目。
+  ///
+  /// 轮转而不是按级别顺序堆叠，保证 L3、L4 都有机会出现，
+  /// 不会因为 L2 条目多就把挑战题全占满。
+  Future<List<T>> _newAboveLevel<T extends Object>({
+    required int frontier,
+    required int limit,
+    required Future<List<T>> Function(int level, int limit) atLevel,
+  }) async {
+    if (limit <= 0) return [];
+    final levels = [for (var l = frontier + 1; l <= 4; l++) l];
+    if (levels.isEmpty) return [];
+
+    final pools = <int, List<T>>{};
+    for (final l in levels) {
+      pools[l] = await atLevel(l, limit);
+    }
+
+    final out = <T>[];
+    final cursors = List<int>.filled(levels.length, 0);
+    var progressed = true;
+    while (out.length < limit && progressed) {
+      progressed = false;
+      for (var i = 0; i < levels.length; i++) {
+        if (out.length >= limit) break;
+        final pool = pools[levels[i]]!;
+        if (cursors[i] < pool.length) {
+          out.add(pool[cursors[i]]);
+          cursors[i]++;
+          progressed = true;
+        }
+      }
+    }
+    return out;
+  }
+
+  /// 某个级别里还没学过的成语
+  Future<List<Idiom>> _newIdiomsAtLevel(int level, int limit) async {
+    if (limit <= 0) return [];
+    final rows = await _d.rawQuery(
+      'SELECT i.* FROM idiom i LEFT JOIN review_state r ON r.item_id = i.id AND r.kind = ? AND r.profile_id = ? '
+      'WHERE r.item_id IS NULL AND i.level = ? ORDER BY i.id ASC LIMIT ?',
+      [ItemKind.idiom, profileId, level, limit],
+    );
+    return rows.map(Idiom.fromMap).toList();
+  }
+
+  /// 某个级别里还没学过的古诗
+  Future<List<Poem>> _newPoemsAtLevel(int level, int limit) async {
+    if (limit <= 0) return [];
+    final rows = await _d.rawQuery(
+      'SELECT p.* FROM poem p LEFT JOIN review_state r ON r.item_id = p.id AND r.kind = ? AND r.profile_id = ? '
+      'WHERE r.item_id IS NULL AND p.level = ? ORDER BY p.id ASC LIMIT ?',
+      [ItemKind.poem, profileId, level, limit],
+    );
+    return rows.map(Poem.fromMap).toList();
+  }
+
+  /// 取条目的 id（成语与古诗结构不同，这里统一处理）
+  int _itemId<T extends Object>(T item) =>
+      item is Idiom ? item.id : (item as Poem).id;
 
   Future<Idiom?> findIdiom(int id) async {
     final rows = await _d.query('idiom', where: 'id = ?', whereArgs: [id]);
@@ -653,6 +814,46 @@ class Repository {
       picked,
       cooldownSkipped - cooldownUsed,
     );
+  }
+
+  /// 家长测试用的「超前挑战题」：从指定级别里抽孩子**还没学过**的成语。
+  ///
+  /// 与 [pickForParentTest] 的区别：
+  /// - 抽的是没学过的条目，用于检验孩子的真实水平（家长诉求：也能考 L3/L4）；
+  /// - 同样遵守 [parentTestCooldownDays] 冷却期，避免反复考同一条；
+  /// - 随机抽取，让每次测试的挑战题不完全相同。
+  ///
+  /// 注意：挑战题**不写入 review_state** —— 孩子没学过它，
+  /// 不能因为考了一次就算「已学」，否则会污染学习进度与自测统计。
+  Future<List<Idiom>> pickChallengeForParentTest(
+    int level,
+    int n, {
+    DateTime? now,
+  }) async {
+    if (n <= 0 || level < 1 || level > 4) return [];
+    final at = now ?? DateTime.now();
+    final cutoff = at
+        .subtract(const Duration(days: parentTestCooldownDays))
+        .millisecondsSinceEpoch;
+    final rows = await _d.rawQuery(
+      'SELECT i.* FROM idiom i '
+      'LEFT JOIN review_state r ON r.item_id = i.id AND r.kind = ? AND r.profile_id = ? '
+      'WHERE r.item_id IS NULL AND i.level = ? '
+      'AND NOT EXISTS (SELECT 1 FROM parent_test pt '
+      '  WHERE pt.profile_id = ? AND pt.item_id = i.id AND pt.tested_at >= ?) '
+      'ORDER BY RANDOM() LIMIT ?',
+      [ItemKind.idiom, profileId, level, profileId, cutoff, n],
+    );
+    return rows.map(Idiom.fromMap).toList();
+  }
+
+  /// 家长测试的挑战题级别：高于当前前沿级别的那些级别。
+  ///
+  /// 例如前沿是 L1 时返回 [2, 3, 4]，即可以拿 L2/L3/L4 里的未学条目做挑战题。
+  Future<List<int>> challengeLevels() async {
+    final frontier = await frontierLevel();
+    if (frontier == null) return const [];
+    return [for (var l = frontier + 1; l <= 4; l++) l];
   }
 
   /// 近义配对表：词条 → 库内互为近义的词条列表（双向一致才计入）

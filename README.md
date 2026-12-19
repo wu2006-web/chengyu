@@ -53,7 +53,7 @@ app/                Flutter 工程（Android）
 ├─ lib/services/    朗读、离线语音包、本地提醒、备份
 ├─ lib/state/       全局状态（ChangeNotifier）
 ├─ lib/ui/          页面层
-├─ test/            单元测试 + SQLite 集成测试（70 项）
+├─ test/            单元测试 + SQLite 集成测试（156 项）
 └─ tool/            内容导入管道与统计工具
 docs/               设计需求方案、开发说明、构建出包、线上问题排查手册
 dist/               交付说明（安装包不入库）
@@ -65,7 +65,7 @@ dist/               交付说明（安装包不入库）
 cd app
 flutter pub get
 flutter analyze     # 静态检查
-flutter test        # 78 项测试
+flutter test        # 156 项测试
 ```
 
 > **Windows 测试的 sqlite3 原生库**：测试用的 `sqflite_common_ffi` 需要 `sqlite3.dll`。
